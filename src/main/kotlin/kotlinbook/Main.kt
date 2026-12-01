@@ -89,7 +89,7 @@ fun main() {
 
     val webappConfig = createAppConfig(env)
     val dataSource = createAndMigrateDataSource(webappConfig)
-    val secretsRegex = "password|secret|key|url"
+    val secretsRegex = "password|secret|key|url|whitelist"
         .toRegex(RegexOption.IGNORE_CASE)
     log.debug("Configuration loaded successfully: ${
         WebappConfig::class.declaredMemberProperties

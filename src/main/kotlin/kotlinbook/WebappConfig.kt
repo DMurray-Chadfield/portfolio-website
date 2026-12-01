@@ -12,8 +12,15 @@ data class WebappConfig(
     val useSecureCookie: Boolean,
     val cookieEncryptionKey: String,
     val cookieSigningKey: String,
-    val rememberMeKey: String
+    val rememberMeKey: String,
+    val kitchenWhitelist: Set<String>
 )
+
+fun parseKitchenWhitelist(raw: String): Set<String> =
+    raw.split(",")
+        .map { it.trim().lowercase() }
+        .filter { it.isNotEmpty() }
+        .toSet()
 
 fun createAppConfig(env: String) =
     ConfigFactory
@@ -31,7 +38,10 @@ fun createAppConfig(env: String) =
                 useSecureCookie = it.getBoolean("useSecureCookie"),
                 cookieEncryptionKey = it.getString("cookieEncryptionKey"),
                 cookieSigningKey = it.getString("cookieSigningKey"),
-                rememberMeKey = it.getString("rememberMeKey")
+                rememberMeKey = it.getString("rememberMeKey"),
+                kitchenWhitelist = parseKitchenWhitelist(
+                    it.getString("kitchenWhitelist")
+                )
             )
         }
 

@@ -32,6 +32,7 @@ import io.ktor.util.hex
 import kotlinbook.db.getUser
 import kotlinbook.db.mapFromRow
 import kotlinbook.domain.User
+import kotlinbook.web.canAccessKitchen
 import kotlinbook.web.html.AppLayout
 import kotlinbook.web.response.HtmlWebResponse
 import kotlinbook.web.response.JsonWebResponse
@@ -252,7 +253,9 @@ fun Application.createKtorApplication(webappConfig: WebappConfig, dataSource: Da
                             "success" to true,
                             "user" to mapOf(
                                 "email" to user.email,
-                                "name" to user.name
+                                "name" to user.name,
+                                "canAccessKitchen" to
+                                        webappConfig.canAccessKitchen(user.email)
                             )
                         )
                     )
