@@ -9,15 +9,7 @@ import ProfilePage from "./pages/ProfilePage"
 import RoyalTreePage from "./pages/royalTree/RoyalTreePage"
 import GurpsCreatorPage from "./pages/gurps/GurpsCreatorPage"
 import KitchenLayout from "./pages/kitchen/KitchenLayout"
-
-function KitchenPlaceholder() {
-  return (
-    <section className="kitchen-placeholder">
-      <h2>Inventory</h2>
-      <p>The Kitchen inventory interface is coming soon.</p>
-    </section>
-  )
-}
+import KitchenInventoryPage from "./pages/kitchen/KitchenInventoryPage"
 
 function App() {
   const { pathname } = useLocation()
@@ -58,7 +50,7 @@ function App() {
             }
           >
             <Route index element={<Navigate to="inventory" replace />} />
-            <Route path="inventory" element={<KitchenPlaceholder />} />
+            <Route path="inventory" element={<KitchenInventoryPage />} />
             <Route path="shopping" element={<Navigate to="/kitchen/inventory" replace />} />
             <Route path="history" element={<Navigate to="/kitchen/inventory" replace />} />
             <Route path="history/:listId" element={<Navigate to="/kitchen/inventory" replace />} />

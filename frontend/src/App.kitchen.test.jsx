@@ -78,6 +78,7 @@ describe("App Kitchen routes", () => {
       "href",
       "/kitchen/inventory"
     )
-    expect(screen.getByText("The Kitchen inventory interface is coming soon.")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Inventory" })).toBeInTheDocument()
+    expect(await screen.findByText("No stock items yet.")).toBeInTheDocument()
   })
 })
