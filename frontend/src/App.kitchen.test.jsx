@@ -81,4 +81,23 @@ describe("App Kitchen routes", () => {
     expect(screen.getByRole("heading", { name: "Inventory" })).toBeInTheDocument()
     expect(await screen.findByText("No stock items yet.")).toBeInTheDocument()
   })
+
+  it("renders the shopping list route for whitelisted users", async () => {
+    useAuth.mockReturnValue({
+      user: { email: "kitchen@example.com", canAccessKitchen: true },
+      isLoading: false,
+      login: vi.fn(),
+      logout: vi.fn()
+    })
+
+    renderAt("/kitchen/shopping")
+
+    expect(
+      await screen.findByRole("heading", { name: "Shopping list" })
+    ).toBeInTheDocument()
+    expect(await screen.findByText("Nothing needed yet.")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Complete list" })
+    ).toBeDisabled()
+  })
 })

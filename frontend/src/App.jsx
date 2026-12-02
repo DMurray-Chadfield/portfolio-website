@@ -10,6 +10,7 @@ import RoyalTreePage from "./pages/royalTree/RoyalTreePage"
 import GurpsCreatorPage from "./pages/gurps/GurpsCreatorPage"
 import KitchenLayout from "./pages/kitchen/KitchenLayout"
 import KitchenInventoryPage from "./pages/kitchen/KitchenInventoryPage"
+import ShoppingListPage from "./pages/kitchen/ShoppingListPage"
 
 function App() {
   const { pathname } = useLocation()
@@ -51,7 +52,7 @@ function App() {
           >
             <Route index element={<Navigate to="inventory" replace />} />
             <Route path="inventory" element={<KitchenInventoryPage />} />
-            <Route path="shopping" element={<Navigate to="/kitchen/inventory" replace />} />
+            <Route path="shopping" element={<ShoppingListPage />} />
             <Route path="history" element={<Navigate to="/kitchen/inventory" replace />} />
             <Route path="history/:listId" element={<Navigate to="/kitchen/inventory" replace />} />
             <Route path="print/:listId" element={<Navigate to="/kitchen/inventory" replace />} />

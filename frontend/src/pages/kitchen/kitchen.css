@@ -333,6 +333,197 @@
   text-align: center;
 }
 
+.kitchen-shopping {
+  display: grid;
+  gap: 1rem;
+}
+
+.kitchen-shopping-header h2 {
+  margin: 0.25rem 0 0.3rem;
+  font-family: "Fraunces", "Georgia", serif;
+  font-size: clamp(1.6rem, 3vw, 2.1rem);
+}
+
+.kitchen-shopping-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 1.2rem;
+  align-items: start;
+}
+
+.kitchen-shopping-side {
+  position: sticky;
+  top: 6rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.shopping-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-bottom: 0.6rem;
+}
+
+.shopping-section-head .stock-group-title {
+  margin: 0;
+}
+
+.shopping-count {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.shopping-section-note {
+  margin: 0 0 0.6rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.shopping-entry-list,
+.shopping-suggestion-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.shopping-entry,
+.shopping-suggestion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 0.8rem;
+  background: color-mix(in srgb, white 55%, transparent);
+}
+
+.shopping-entry-bought {
+  border-color: color-mix(in srgb, var(--primary) 30%, var(--line));
+  background: color-mix(in srgb, var(--primary) 6%, white);
+}
+
+.shopping-entry-check {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex: 1;
+  min-width: 0;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.shopping-entry-check input {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+  accent-color: var(--primary);
+}
+
+.shopping-entry-info,
+.shopping-suggestion-info {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.shopping-entry-name,
+.shopping-suggestion-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.shopping-entry-bought .shopping-entry-name {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.shopping-entry-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.shopping-entry-category {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.shopping-bought-state {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.shopping-entry-bought .shopping-bought-state {
+  color: var(--primary-dark);
+  font-weight: 700;
+}
+
+.shopping-action {
+  min-height: 2.75rem;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: white;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.shopping-action:hover {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--line));
+  color: var(--primary-dark);
+}
+
+.shopping-action-danger {
+  color: var(--error);
+}
+
+.shopping-action-danger:hover {
+  border-color: color-mix(in srgb, var(--error) 55%, var(--line));
+  color: var(--error);
+}
+
+.shopping-action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.shopping-add-form {
+  position: static;
+}
+
+.shopping-submit {
+  min-height: 2.75rem;
+  margin-top: 0.4rem;
+}
+
+.shopping-complete {
+  width: 100%;
+  min-height: 2.75rem;
+  border: 0;
+  border-radius: 0.65rem;
+  padding: 0.6rem 1rem;
+  color: white;
+  background: linear-gradient(130deg, var(--primary), var(--primary-dark));
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.shopping-complete:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 @media (max-width: 900px) {
   .kitchen-inventory-layout {
     grid-template-columns: 1fr;
@@ -351,5 +542,22 @@
   .stock-row-actions {
     width: 100%;
     justify-content: flex-start;
+  }
+
+  .kitchen-shopping-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .kitchen-shopping-side {
+    position: static;
+  }
+
+  .shopping-entry {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .shopping-entry .shopping-action {
+    width: 100%;
   }
 }
