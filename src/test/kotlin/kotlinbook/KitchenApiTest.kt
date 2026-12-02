@@ -15,6 +15,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import kotlinbook.db.createKitchenShoppingEntry
 import kotlinbook.db.getCurrentKitchenShoppingList
 import kotlinbook.db.getKitchenStockItem
 import kotlinbook.db.listKitchenStockItems
@@ -22,6 +23,7 @@ import kotlinbook.db.updateKitchenShoppingEntryBought
 import kotlinbook.domain.KitchenShoppingEntry
 import kotlinbook.domain.KitchenStockItem
 import kotlinbook.domain.ShoppingEntrySource
+import kotlinbook.domain.normaliseKitchenName
 import kotlinbook.util.testAppConfig
 import kotlinbook.util.testDataSource
 import kotliquery.queryOf
@@ -30,11 +32,14 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private const val INVENTORY_PATH = "/api/kitchen/inventory"
+private const val SHOPPING_LISTS_PATH = "/api/kitchen/shopping-lists"
+private const val SHOPPING_ENTRIES_PATH = "/api/kitchen/shopping-entries"
 private const val KITCHEN_EMAIL = "kitchen@example.com"
 private const val OTHER_EMAIL = "other@example.com"
 private const val PASSWORD = "password"
@@ -47,6 +52,11 @@ class KitchenApiTest {
             returnGeneratedKey = true
         ).use { dbSess ->
             dbSess.update(queryOf("DELETE FROM kitchen_shopping_entry"))
+            dbSess.update(
+                queryOf(
+                    "DELETE FROM kitchen_shopping_list WHERE current_slot IS NULL"
+                )
+            )
             dbSess.update(queryOf("DELETE FROM kitchen_stock_item"))
             dbSess.update(
                 queryOf(
@@ -74,6 +84,11 @@ class KitchenApiTest {
     fun clearKitchenState() {
         sessionOf(testDataSource).use { dbSess ->
             dbSess.update(queryOf("DELETE FROM kitchen_shopping_entry"))
+            dbSess.update(
+                queryOf(
+                    "DELETE FROM kitchen_shopping_list WHERE current_slot IS NULL"
+                )
+            )
             dbSess.update(queryOf("DELETE FROM kitchen_stock_item"))
         }
     }
@@ -351,6 +366,324 @@ class KitchenApiTest {
         )
     }
 
+    @Test
+    fun shoppingListEndpointsRequireKitchenAccess() = testApplication {
+        val client = startApp()
+
+        assertEquals(
+            HttpStatusCode.Unauthorized,
+            client.get("$SHOPPING_LISTS_PATH/current").status
+        )
+        assertEquals(
+            HttpStatusCode.Unauthorized,
+            client.get("$SHOPPING_LISTS_PATH/completed").status
+        )
+        assertEquals(
+            HttpStatusCode.Unauthorized,
+            client.postEntry(mapOf("name" to "Bread")).status
+        )
+        assertEquals(
+            HttpStatusCode.Unauthorized,
+            client.patchEntry(1, mapOf("bought" to true)).status
+        )
+        assertEquals(
+            HttpStatusCode.Unauthorized,
+            client.deleteEntry(1).status
+        )
+
+        client.login(OTHER_EMAIL)
+
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.get("$SHOPPING_LISTS_PATH/current").status
+        )
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.get("$SHOPPING_LISTS_PATH/completed").status
+        )
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.postEntry(mapOf("name" to "Bread")).status
+        )
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.patchEntry(1, mapOf("bought" to true)).status
+        )
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.deleteEntry(1).status
+        )
+    }
+
+    @Test
+    fun currentListReturnsEntriesAndSuggestions() = testApplication {
+        val client = startApp()
+        client.login(KITCHEN_EMAIL)
+        client.createStock(
+            mapOf(
+                "name" to "Milk",
+                "category" to "Dairy",
+                "essential" to true,
+                "lowOrOut" to true
+            )
+        )
+        client.createStock(
+            mapOf(
+                "name" to "Biscuits",
+                "category" to "Snacks",
+                "essential" to false,
+                "lowOrOut" to true
+            )
+        )
+
+        val response = client.get("$SHOPPING_LISTS_PATH/current")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val payload = response.json()
+        assertEquals(true, payload["success"])
+        val list = payload["list"] as Map<*, *>
+        assertEquals(true, list["current"])
+        assertTrue((list["id"] as Number).toLong() > 0)
+        val entries = list["entries"] as List<*>
+        assertEquals(1, entries.size)
+        assertEquals(
+            "Milk",
+            (entries.single() as Map<*, *>)["name"]
+        )
+        val suggestions = payload["suggestions"] as List<*>
+        assertEquals(
+            listOf("Biscuits"),
+            suggestions.map { (it as Map<*, *>)["name"] }
+        )
+    }
+
+    @Test
+    fun postEntryAddsManualEntryWithoutCreatingStock() = testApplication {
+        val client = startApp()
+        client.login(KITCHEN_EMAIL)
+
+        val response = client.postEntry(
+            mapOf("name" to "  Birthday   Cake ", "category" to " ")
+        )
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val entry = response.json()["entry"] as Map<*, *>
+        assertEquals("Birthday Cake", entry["name"])
+        assertEquals("birthday cake", entry["nameKey"])
+        assertEquals("Other", entry["category"])
+        assertNull(entry["stockItemId"])
+        assertEquals(false, entry["essential"])
+        assertEquals(false, entry["bought"])
+        assertEquals("MANUAL", entry["source"])
+        assertTrue(inventory().isEmpty())
+
+        val list = client.get("$SHOPPING_LISTS_PATH/current")
+            .json()["list"] as Map<*, *>
+        assertEquals(1, (list["entries"] as List<*>).size)
+    }
+
+    @Test
+    fun acceptingSuggestionAndRemovingRestoresIt() = testApplication {
+        val client = startApp()
+        client.login(KITCHEN_EMAIL)
+        val stock = client.createStock(
+            mapOf(
+                "name" to "Biscuits",
+                "category" to "Snacks",
+                "essential" to false,
+                "lowOrOut" to true
+            )
+        )
+        val stockId = (stock["id"] as Number).toLong()
+
+        val created = client.postEntry(mapOf("stockItemId" to stockId))
+            .json()["entry"] as Map<*, *>
+
+        assertEquals(stockId, (created["stockItemId"] as Number).toLong())
+        assertEquals("Biscuits", created["name"])
+        assertEquals("Snacks", created["category"])
+        assertEquals(false, created["essential"])
+        assertEquals(false, created["bought"])
+        val entryId = (created["id"] as Number).toLong()
+        assertTrue(
+            (client.get("$SHOPPING_LISTS_PATH/current")
+                .json()["suggestions"] as List<*>).isEmpty()
+        )
+
+        val response = client.deleteEntry(entryId)
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(true, response.json()["success"])
+        assertNull(currentEntry(entryId))
+        assertEquals(
+            listOf(stockId),
+            (client.get("$SHOPPING_LISTS_PATH/current")
+                .json()["suggestions"] as List<*>)
+                .map { ((it as Map<*, *>)["id"] as Number).toLong() }
+        )
+    }
+
+    @Test
+    fun boughtStatePersistsAndTickedNonEssentialCanBeRemoved() =
+        testApplication {
+            val client = startApp()
+            client.login(KITCHEN_EMAIL)
+            val stock = client.createStock(
+                mapOf(
+                    "name" to "Biscuits",
+                    "essential" to false,
+                    "lowOrOut" to true
+                )
+            )
+            val stockId = (stock["id"] as Number).toLong()
+            val entry = client.postEntry(mapOf("stockItemId" to stockId))
+                .json()["entry"] as Map<*, *>
+            val entryId = (entry["id"] as Number).toLong()
+
+            val patched = client.patchEntry(
+                entryId,
+                mapOf("bought" to true)
+            )
+
+            assertEquals(HttpStatusCode.OK, patched.status)
+            val updated = patched.json()["entry"] as Map<*, *>
+            assertEquals(true, updated["bought"])
+            val unchanged = stockItem(stockId)!!
+            assertTrue(unchanged.lowOrOut)
+            assertFalse(unchanged.essential)
+            val listed = client.get("$SHOPPING_LISTS_PATH/current")
+                .json()["list"] as Map<*, *>
+            assertEquals(
+                true,
+                ((listed["entries"] as List<*>).single() as Map<*, *>)["bought"]
+            )
+
+            val removed = client.deleteEntry(entryId)
+
+            assertEquals(HttpStatusCode.OK, removed.status)
+            assertNull(currentEntry(entryId))
+            assertTrue(currentEntries().isEmpty())
+            assertTrue(stockItem(stockId)!!.lowOrOut)
+        }
+
+    @Test
+    fun essentialEntryRemovalReturnsForbidden() = testApplication {
+        val client = startApp()
+        client.login(KITCHEN_EMAIL)
+        client.createStock(
+            mapOf(
+                "name" to "Milk",
+                "essential" to true,
+                "lowOrOut" to true
+            )
+        )
+        val entry = currentEntries().single()
+
+        val response = client.deleteEntry(entry.id)
+
+        assertEquals(HttpStatusCode.Forbidden, response.status)
+        assertEquals(false, response.json()["success"])
+        assertNotNull(currentEntry(entry.id))
+        assertFalse(currentEntries().single().bought)
+    }
+
+    @Test
+    fun archivedListsAreReadableButImmutable() = testApplication {
+        val client = startApp()
+        client.login(KITCHEN_EMAIL)
+        val archived = insertArchivedList("Archived Bread")
+
+        val response = client.get(
+            "$SHOPPING_LISTS_PATH/${archived.listId}"
+        )
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val list = response.json()["list"] as Map<*, *>
+        assertEquals(false, list["current"])
+        assertEquals(
+            "Archived Bread",
+            ((list["entries"] as List<*>).single() as Map<*, *>)["name"]
+        )
+
+        assertEquals(
+            HttpStatusCode.Conflict,
+            client.patchEntry(
+                archived.entryId,
+                mapOf("bought" to true)
+            ).status
+        )
+        assertEquals(
+            HttpStatusCode.Conflict,
+            client.deleteEntry(archived.entryId).status
+        )
+        assertEquals(
+            HttpStatusCode.NotFound,
+            client.get("$SHOPPING_LISTS_PATH/999999").status
+        )
+    }
+
+    @Test
+    fun completedHistoryExcludesCurrentAndIsNewestFirst() = testApplication {
+        val client = startApp()
+        client.login(KITCHEN_EMAIL)
+        val first = insertArchivedList("First")
+        val second = insertArchivedList("Second")
+        val currentId = currentListId()
+
+        val response = client.get("$SHOPPING_LISTS_PATH/completed")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val lists = response.json()["lists"] as List<*>
+        assertEquals(
+            listOf(second.listId, first.listId),
+            lists.map { ((it as Map<*, *>)["id"] as Number).toLong() }
+        )
+        assertTrue(
+            lists.none {
+                ((it as Map<*, *>)["id"] as Number).toLong() == currentId
+            }
+        )
+    }
+
+    @Test
+    fun shoppingListMutationsRejectMalformedPayloads() = testApplication {
+        val client = startApp()
+        client.login(KITCHEN_EMAIL)
+
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.post(SHOPPING_LISTS_PATH + "/current/entries") {
+                contentType(ContentType.Application.Json)
+                setBody("{")
+            }.status
+        )
+        val entry = client.postEntry(mapOf("name" to "Bread"))
+            .json()["entry"] as Map<*, *>
+        val entryId = (entry["id"] as Number).toLong()
+
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.patch("$SHOPPING_ENTRIES_PATH/$entryId") {
+                contentType(ContentType.Application.Json)
+                setBody("{}")
+            }.status
+        )
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.patch("$SHOPPING_ENTRIES_PATH/$entryId") {
+                contentType(ContentType.Application.Json)
+                setBody("{")
+            }.status
+        )
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.patch("$SHOPPING_ENTRIES_PATH/not-a-number") {
+                contentType(ContentType.Application.Json)
+                setBody(Gson().toJson(mapOf("bought" to true)))
+            }.status
+        )
+    }
+
     private fun ApplicationTestBuilder.startApp(): HttpClient {
         application {
             setUpKtorCookieSecurity(testAppConfig, testDataSource)
@@ -379,6 +712,28 @@ class KitchenApiTest {
             contentType(ContentType.Application.Json)
             setBody(Gson().toJson(body))
         }
+
+    private suspend fun HttpClient.postEntry(
+        body: Map<String, Any?>
+    ): HttpResponse =
+        post("$SHOPPING_LISTS_PATH/current/entries") {
+            contentType(ContentType.Application.Json)
+            setBody(Gson().toJson(body))
+        }
+
+    private suspend fun HttpClient.patchEntry(
+        entryId: Long,
+        body: Map<String, Any?>
+    ): HttpResponse =
+        patch("$SHOPPING_ENTRIES_PATH/$entryId") {
+            contentType(ContentType.Application.Json)
+            setBody(Gson().toJson(body))
+        }
+
+    private suspend fun HttpClient.deleteEntry(
+        entryId: Long
+    ): HttpResponse =
+        delete("$SHOPPING_ENTRIES_PATH/$entryId")
 
     private suspend fun HttpClient.createStock(
         body: Map<String, Any?>
@@ -415,9 +770,56 @@ class KitchenApiTest {
             getKitchenStockItem(dbSess, id)
         }
 
+    private fun currentEntry(id: Long): KitchenShoppingEntry? =
+        sessionOf(testDataSource).use { dbSess ->
+            getCurrentKitchenShoppingList(dbSess)!!
+                .entries
+                .singleOrNull { it.id == id }
+        }
+
+    private fun currentListId(): Long =
+        sessionOf(testDataSource).use { dbSess ->
+            getCurrentKitchenShoppingList(dbSess)!!.id
+        }
+
+    private fun insertArchivedList(name: String): ArchivedList =
+        sessionOf(
+            testDataSource,
+            returnGeneratedKey = true
+        ).use { dbSess ->
+            val listId = dbSess.updateAndReturnGeneratedKey(
+                queryOf(
+                    """
+                        INSERT INTO kitchen_shopping_list (
+                          current_slot,
+                          completed_at
+                        )
+                        VALUES (NULL, now())
+                    """.trimIndent()
+                )
+            )!!
+            val entry = createKitchenShoppingEntry(
+                dbSess = dbSess,
+                actorId = 1,
+                listId = listId,
+                stockItemId = null,
+                name = name,
+                nameKey = normaliseKitchenName(name),
+                category = "Other",
+                essential = false,
+                source = ShoppingEntrySource.MANUAL
+            )
+            ArchivedList(listId, entry.id)
+        }
+
     private fun tickEntry(entry: KitchenShoppingEntry) {
         sessionOf(testDataSource).use { dbSess ->
             updateKitchenShoppingEntryBought(dbSess, 1, entry.id, true)
         }
     }
 }
+
+private data class ArchivedList(
+    val listId: Long,
+    val entryId: Long
+)

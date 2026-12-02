@@ -13,11 +13,20 @@ import io.ktor.server.routing.route
 import io.ktor.util.pipeline.PipelineContext
 import kotlinbook.WebappConfig
 import kotlinbook.db.listKitchenStockItems
+import kotlinbook.domain.KitchenShoppingEntry
+import kotlinbook.domain.KitchenShoppingList
 import kotlinbook.domain.KitchenStockItem
+import kotlinbook.kitchen.KitchenEntryInput
 import kotlinbook.kitchen.KitchenError
 import kotlinbook.kitchen.KitchenStockInput
+import kotlinbook.kitchen.addShoppingEntry
 import kotlinbook.kitchen.createStockItem
+import kotlinbook.kitchen.currentShoppingListView
 import kotlinbook.kitchen.deleteStockItem
+import kotlinbook.kitchen.getShoppingList
+import kotlinbook.kitchen.removeShoppingEntry
+import kotlinbook.kitchen.setShoppingEntryBought
+import kotlinbook.kitchen.shoppingListHistory
 import kotlinbook.kitchen.updateStockItem
 import kotlinbook.web.response.JsonWebResponse
 import kotlinbook.web.response.WebResponse
@@ -87,6 +96,103 @@ fun Route.kitchenRoutes(
             }
         })
     }
+
+    route("/api/kitchen/shopping-lists") {
+        get("/current", kitchenWebResponseTx(
+            config,
+            dataSource
+        ) { txSess, user ->
+            val view = currentShoppingListView(txSess, user.id!!)
+            JsonWebResponse(
+                mapOf(
+                    "success" to true,
+                    "list" to shoppingListJson(view.list),
+                    "suggestions" to view.suggestions.map(::stockItemJson)
+                )
+            )
+        })
+
+        post("/current/entries", kitchenWebResponseTx(
+            config,
+            dataSource
+        ) { txSess, user ->
+            val input = receiveEntryInput()
+            if (input == null) {
+                invalidPayloadResponse()
+            } else {
+                addShoppingEntry(txSess, user.id!!, input).fold(
+                    { it.toWebResponse() },
+                    { shoppingEntryResponse(it) }
+                )
+            }
+        })
+
+        get("/completed", kitchenWebResponseDb(
+            config,
+            dataSource
+        ) { dbSess, _ ->
+            JsonWebResponse(
+                mapOf(
+                    "success" to true,
+                    "lists" to shoppingListHistory(dbSess)
+                        .map(::shoppingListJson)
+                )
+            )
+        })
+
+        get("/{id}", kitchenWebResponseDb(
+            config,
+            dataSource
+        ) { dbSess, _ ->
+            val id = shoppingListId()
+            if (id == null) {
+                invalidPayloadResponse()
+            } else {
+                getShoppingList(dbSess, id).fold(
+                    { it.toWebResponse() },
+                    { shoppingListResponse(it) }
+                )
+            }
+        })
+    }
+
+    route("/api/kitchen/shopping-entries") {
+        patch("/{entryId}", kitchenWebResponseTx(
+            config,
+            dataSource
+        ) { txSess, user ->
+            val id = shoppingEntryId()
+            val bought = receiveBoughtInput()?.bought
+            if (id == null || bought == null) {
+                invalidPayloadResponse()
+            } else {
+                setShoppingEntryBought(
+                    txSess,
+                    user.id!!,
+                    id,
+                    bought
+                ).fold(
+                    { it.toWebResponse() },
+                    { shoppingEntryResponse(it) }
+                )
+            }
+        })
+
+        delete("/{entryId}", kitchenWebResponseTx(
+            config,
+            dataSource
+        ) { txSess, _ ->
+            val id = shoppingEntryId()
+            if (id == null) {
+                invalidPayloadResponse()
+            } else {
+                removeShoppingEntry(txSess, id).fold(
+                    { it.toWebResponse() },
+                    { JsonWebResponse(mapOf("success" to true)) }
+                )
+            }
+        })
+    }
 }
 
 private fun stockItemResponse(item: KitchenStockItem): WebResponse =
@@ -95,6 +201,50 @@ private fun stockItemResponse(item: KitchenStockItem): WebResponse =
             "success" to true,
             "item" to stockItemJson(item)
         )
+    )
+
+private fun shoppingEntryResponse(
+    entry: KitchenShoppingEntry
+): WebResponse =
+    JsonWebResponse(
+        mapOf(
+            "success" to true,
+            "entry" to shoppingEntryJson(entry)
+        )
+    )
+
+private fun shoppingListResponse(
+    list: KitchenShoppingList
+): WebResponse =
+    JsonWebResponse(
+        mapOf(
+            "success" to true,
+            "list" to shoppingListJson(list)
+        )
+    )
+
+private fun shoppingListJson(
+    list: KitchenShoppingList
+): Map<String, Any?> =
+    mapOf(
+        "id" to list.id,
+        "current" to list.current,
+        "entries" to list.entries.map(::shoppingEntryJson)
+    )
+
+private fun shoppingEntryJson(
+    entry: KitchenShoppingEntry
+): Map<String, Any?> =
+    mapOf(
+        "id" to entry.id,
+        "listId" to entry.listId,
+        "stockItemId" to entry.stockItemId,
+        "name" to entry.name,
+        "nameKey" to entry.nameKey,
+        "category" to entry.category,
+        "essential" to entry.essential,
+        "source" to entry.source.name,
+        "bought" to entry.bought
     )
 
 private fun stockItemJson(item: KitchenStockItem): Map<String, Any?> =
@@ -133,5 +283,31 @@ private suspend fun PipelineContext<Unit, ApplicationCall>.receiveStockInput(): 
         )
     }.getOrNull()
 
+private suspend fun PipelineContext<Unit, ApplicationCall>.receiveEntryInput(): KitchenEntryInput? =
+    runCatching {
+        Gson().fromJson(
+            call.receiveText(),
+            KitchenEntryInput::class.java
+        )
+    }.getOrNull()
+
+private suspend fun PipelineContext<Unit, ApplicationCall>.receiveBoughtInput(): KitchenBoughtInput? =
+    runCatching {
+        Gson().fromJson(
+            call.receiveText(),
+            KitchenBoughtInput::class.java
+        )
+    }.getOrNull()
+
 private fun PipelineContext<Unit, ApplicationCall>.inventoryId(): Long? =
     call.parameters["id"]?.toLongOrNull()
+
+private fun PipelineContext<Unit, ApplicationCall>.shoppingListId(): Long? =
+    call.parameters["id"]?.toLongOrNull()
+
+private fun PipelineContext<Unit, ApplicationCall>.shoppingEntryId(): Long? =
+    call.parameters["entryId"]?.toLongOrNull()
+
+private data class KitchenBoughtInput(
+    val bought: Boolean? = null
+)
