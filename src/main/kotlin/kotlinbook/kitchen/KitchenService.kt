@@ -19,6 +19,7 @@ import kotlinbook.db.linkKitchenShoppingEntryToStock
 import kotlinbook.db.listCompletedKitchenShoppingLists
 import kotlinbook.db.listKitchenStockItems
 import kotlinbook.db.listKitchenSuggestions
+import kotlinbook.db.lockCurrentKitchenShoppingList
 import kotlinbook.db.lockKitchenShoppingList
 import kotlinbook.db.updateKitchenShoppingEntryBought
 import kotlinbook.db.updateKitchenShoppingEntryDetails
@@ -37,6 +38,7 @@ private const val MaxNameLength = 120
 private const val MaxCategoryLength = 80
 private const val DefaultCategory = "Other"
 private val Whitespace = Regex("""\s+""")
+private val LineSeparators = setOf('\n', '\r', '\u2028', '\u2029', '\u0085')
 
 data class KitchenStockInput(
     val name: String? = null,
@@ -87,25 +89,27 @@ fun createStockItem(
     )
     val nameKey = normaliseKitchenName(name)
 
-    if (findKitchenStockItemByNameKey(tx, nameKey) != null) {
-        return KitchenError.Conflict(
-            "A stock item named '$name' already exists"
-        ).left()
+    return withCurrentShoppingList(tx) { current ->
+        if (findKitchenStockItemByNameKey(tx, nameKey) != null) {
+            return@withCurrentShoppingList KitchenError.Conflict(
+                "A stock item named '$name' already exists"
+            ).left()
+        }
+
+        val item = createKitchenStockItem(
+            dbSess = tx,
+            actorId = actorId,
+            name = name,
+            nameKey = nameKey,
+            category = category,
+            essential = input.essential ?: false,
+            lowOrOut = input.lowOrOut ?: false
+        )
+
+        ensureEssentialEntry(tx, actorId, item, current)
+
+        item.right()
     }
-
-    val item = createKitchenStockItem(
-        dbSess = tx,
-        actorId = actorId,
-        name = name,
-        nameKey = nameKey,
-        category = category,
-        essential = input.essential ?: false,
-        lowOrOut = input.lowOrOut ?: false
-    )
-
-    ensureEssentialEntry(tx, actorId, item)
-
-    return item.right()
 }
 
 fun updateStockItem(
@@ -137,55 +141,59 @@ fun updateStockItem(
     val lowOrOut = input.lowOrOut ?: existing.lowOrOut
     val nameKey = normaliseKitchenName(name)
 
-    if (nameKey != existing.nameKey) {
-        if (findKitchenStockItemByNameKey(tx, nameKey) != null) {
-            return KitchenError.Conflict(
-                "A stock item named '$name' already exists"
-            ).left()
-        }
+    return withCurrentShoppingList(tx) { current ->
+        val entries = current?.entries.orEmpty()
 
-        val current = getCurrentKitchenShoppingList(tx)
-        val collidingEntry = current?.entries?.firstOrNull {
-            it.nameKey == nameKey && it.stockItemId != existing.id
-        }
-        if (collidingEntry != null) {
-            return KitchenError.Conflict(
-                "The current shopping list already contains '$name'"
-            ).left()
-        }
-    }
-
-    val updated = updateKitchenStockItem(
-        dbSess = tx,
-        actorId = actorId,
-        id = stockItemId,
-        name = name,
-        nameKey = nameKey,
-        category = category,
-        essential = essential,
-        lowOrOut = lowOrOut
-    ) ?: return KitchenError.NotFound("Stock item not found").left()
-
-    val entries = getCurrentKitchenShoppingList(tx)?.entries.orEmpty()
-    val wentInStock = existing.lowOrOut && !updated.lowOrOut
-
-    if (wentInStock) {
-        entries
-            .filter {
-                it.stockItemId == updated.id ||
-                        it.nameKey == existing.nameKey ||
-                        it.nameKey == updated.nameKey
+        if (nameKey != existing.nameKey) {
+            if (findKitchenStockItemByNameKey(tx, nameKey) != null) {
+                return@withCurrentShoppingList KitchenError.Conflict(
+                    "A stock item named '$name' already exists"
+                ).left()
             }
-            .forEach { deleteKitchenShoppingEntry(tx, it.id) }
-    } else {
-        entries
-            .filter { it.stockItemId == updated.id }
-            .forEach { syncEntry(tx, actorId, it, updated) }
 
-        ensureEssentialEntry(tx, actorId, updated)
+            val collidingEntry = entries.firstOrNull {
+                it.nameKey == nameKey && it.stockItemId != existing.id
+            }
+            if (collidingEntry != null) {
+                return@withCurrentShoppingList KitchenError.Conflict(
+                    "The current shopping list already contains '$name'"
+                ).left()
+            }
+        }
+
+        val updated = updateKitchenStockItem(
+            dbSess = tx,
+            actorId = actorId,
+            id = stockItemId,
+            name = name,
+            nameKey = nameKey,
+            category = category,
+            essential = essential,
+            lowOrOut = lowOrOut
+        ) ?: return@withCurrentShoppingList KitchenError.NotFound(
+            "Stock item not found"
+        ).left()
+
+        val wentInStock = existing.lowOrOut && !updated.lowOrOut
+
+        if (wentInStock) {
+            entries
+                .filter {
+                    it.stockItemId == updated.id ||
+                            it.nameKey == existing.nameKey ||
+                            it.nameKey == updated.nameKey
+                }
+                .forEach { deleteKitchenShoppingEntry(tx, it.id) }
+        } else {
+            entries
+                .filter { it.stockItemId == updated.id }
+                .forEach { syncEntry(tx, actorId, it, updated) }
+
+            ensureEssentialEntry(tx, actorId, updated, current)
+        }
+
+        updated.right()
     }
-
-    return updated.right()
 }
 
 fun deleteStockItem(
@@ -196,11 +204,13 @@ fun deleteStockItem(
         return KitchenError.NotFound("Stock item not found").left()
     }
 
-    if (!deleteKitchenStockItem(tx, stockItemId)) {
-        return KitchenError.NotFound("Stock item not found").left()
+    return withCurrentShoppingList(tx) {
+        if (!deleteKitchenStockItem(tx, stockItemId)) {
+            KitchenError.NotFound("Stock item not found").left()
+        } else {
+            Unit.right()
+        }
     }
-
-    return Unit.right()
 }
 
 fun addShoppingEntry(
@@ -214,52 +224,58 @@ fun addShoppingEntry(
         ).left()
     }
 
-    val typedName: String?
-    val stockItem: KitchenStockItem?
-    if (input.stockItemId != null) {
-        typedName = null
-        stockItem = getKitchenStockItem(tx, input.stockItemId)
-            ?: return KitchenError.NotFound("Stock item not found").left()
+    val typedName: String? = if (input.stockItemId != null) {
+        null
     } else {
-        typedName = validateName(input.name).fold(
+        validateName(input.name).fold(
             { return it.left() },
             { it }
         )
-        stockItem = findKitchenStockItemByNameKey(
-            tx,
-            normaliseKitchenName(typedName)
+    }
+
+    return withCurrentShoppingList(tx) { current ->
+        val stockItem: KitchenStockItem?
+        if (input.stockItemId != null) {
+            stockItem = getKitchenStockItem(tx, input.stockItemId)
+                ?: return@withCurrentShoppingList KitchenError.NotFound(
+                    "Stock item not found"
+                ).left()
+        } else {
+            stockItem = findKitchenStockItemByNameKey(
+                tx,
+                normaliseKitchenName(typedName!!)
+            )
+        }
+
+        val name = stockItem?.name ?: typedName!!
+        val nameKey = stockItem?.nameKey ?: normaliseKitchenName(name)
+        val category = stockItem?.category ?: validateCategory(input.category).fold(
+            { return@withCurrentShoppingList it.left() },
+            { it }
         )
+        val list = current ?: createCurrentKitchenShoppingList(tx, actorId)
+        val existing = findKitchenShoppingEntryByNameKey(
+            tx,
+            list.id,
+            nameKey
+        )
+
+        if (existing != null) {
+            return@withCurrentShoppingList existing.right()
+        }
+
+        createKitchenShoppingEntry(
+            dbSess = tx,
+            actorId = actorId,
+            listId = list.id,
+            stockItemId = stockItem?.id,
+            name = name,
+            nameKey = nameKey,
+            category = category,
+            essential = stockItem?.essential ?: false,
+            source = ShoppingEntrySource.MANUAL
+        ).right()
     }
-
-    val name = stockItem?.name ?: typedName!!
-    val nameKey = stockItem?.nameKey ?: normaliseKitchenName(name)
-    val category = stockItem?.category ?: validateCategory(input.category).fold(
-        { return it.left() },
-        { it }
-    )
-    val list = getCurrentKitchenShoppingList(tx)
-        ?: createCurrentKitchenShoppingList(tx, actorId)
-    val existing = findKitchenShoppingEntryByNameKey(
-        tx,
-        list.id,
-        nameKey
-    )
-
-    if (existing != null) {
-        return existing.right()
-    }
-
-    return createKitchenShoppingEntry(
-        dbSess = tx,
-        actorId = actorId,
-        listId = list.id,
-        stockItemId = stockItem?.id,
-        name = name,
-        nameKey = nameKey,
-        category = category,
-        essential = stockItem?.essential ?: false,
-        source = ShoppingEntrySource.MANUAL
-    ).right()
 }
 
 fun setShoppingEntryBought(
@@ -267,48 +283,56 @@ fun setShoppingEntryBought(
     actorId: Long,
     entryId: Long,
     bought: Boolean
-): Either<KitchenError, KitchenShoppingEntry> {
-    val entry = getKitchenShoppingEntry(tx, entryId)
-        ?: return KitchenError.NotFound("Shopping entry not found").left()
+): Either<KitchenError, KitchenShoppingEntry> =
+    withCurrentShoppingList(tx) { current ->
+        val entry = getKitchenShoppingEntry(tx, entryId)
+            ?: return@withCurrentShoppingList KitchenError.NotFound(
+                "Shopping entry not found"
+            ).left()
 
-    if (!isOnCurrentList(tx, entry)) {
-        return KitchenError.Conflict(
-            "Only the current shopping list can be changed"
-        ).left()
+        if (current == null || current.id != entry.listId) {
+            return@withCurrentShoppingList KitchenError.Conflict(
+                "Only the current shopping list can be changed"
+            ).left()
+        }
+
+        updateKitchenShoppingEntryBought(
+            dbSess = tx,
+            actorId = actorId,
+            id = entryId,
+            bought = bought
+        )?.right() ?: KitchenError.NotFound("Shopping entry not found").left()
     }
-
-    return updateKitchenShoppingEntryBought(
-        dbSess = tx,
-        actorId = actorId,
-        id = entryId,
-        bought = bought
-    )?.right() ?: KitchenError.NotFound("Shopping entry not found").left()
-}
 
 fun removeShoppingEntry(
     tx: TransactionalSession,
     entryId: Long
-): Either<KitchenError, Unit> {
-    val entry = getKitchenShoppingEntry(tx, entryId)
-        ?: return KitchenError.NotFound("Shopping entry not found").left()
+): Either<KitchenError, Unit> =
+    withCurrentShoppingList(tx) { current ->
+        val entry = getKitchenShoppingEntry(tx, entryId)
+            ?: return@withCurrentShoppingList KitchenError.NotFound(
+                "Shopping entry not found"
+            ).left()
 
-    if (!isOnCurrentList(tx, entry)) {
-        return KitchenError.Conflict(
-            "Only the current shopping list can be changed"
-        ).left()
-    }
-    if (entry.essential) {
-        return KitchenError.Forbidden(
-            "Essential items cannot be removed"
-        ).left()
-    }
+        if (current == null || current.id != entry.listId) {
+            return@withCurrentShoppingList KitchenError.Conflict(
+                "Only the current shopping list can be changed"
+            ).left()
+        }
+        if (entry.essential) {
+            return@withCurrentShoppingList KitchenError.Forbidden(
+                "Essential items cannot be removed"
+            ).left()
+        }
 
-    if (!deleteKitchenShoppingEntry(tx, entryId)) {
-        return KitchenError.NotFound("Shopping entry not found").left()
-    }
+        if (!deleteKitchenShoppingEntry(tx, entryId)) {
+            return@withCurrentShoppingList KitchenError.NotFound(
+                "Shopping entry not found"
+            ).left()
+        }
 
-    return Unit.right()
-}
+        Unit.right()
+    }
 
 fun currentShoppingListView(
     tx: TransactionalSession,
@@ -374,7 +398,7 @@ fun completeShoppingList(
 
     listKitchenStockItems(tx)
         .filter { it.essential && it.lowOrOut }
-        .forEach { ensureEssentialEntry(tx, actorId, it) }
+        .forEach { ensureEssentialEntry(tx, actorId, it, newList) }
 
     return currentShoppingListView(tx, actorId).right()
 }
@@ -382,14 +406,14 @@ fun completeShoppingList(
 fun ensureEssentialEntry(
     tx: TransactionalSession,
     actorId: Long,
-    stockItem: KitchenStockItem
+    stockItem: KitchenStockItem,
+    currentList: KitchenShoppingList?
 ): KitchenShoppingEntry? {
     if (!stockItem.essential || !stockItem.lowOrOut) {
         return null
     }
 
-    val list = getCurrentKitchenShoppingList(tx)
-        ?: createCurrentKitchenShoppingList(tx, actorId)
+    val list = currentList ?: createCurrentKitchenShoppingList(tx, actorId)
     val existing = findKitchenShoppingEntryByNameKey(
         tx,
         list.id,
@@ -439,11 +463,25 @@ fun ensureEssentialEntry(
     return getKitchenShoppingEntry(tx, existing.id)
 }
 
-private fun isOnCurrentList(
+private fun <T> withCurrentShoppingList(
     tx: TransactionalSession,
-    entry: KitchenShoppingEntry
-): Boolean =
-    getCurrentKitchenShoppingList(tx)?.id == entry.listId
+    block: (KitchenShoppingList?) -> Either<KitchenError, T>
+): Either<KitchenError, T> {
+    var attempts = 0
+    while (true) {
+        val locked = lockCurrentKitchenShoppingList(tx)
+        if (locked != null) {
+            return block(locked)
+        }
+        if (getCurrentKitchenShoppingList(tx) == null) {
+            return block(null)
+        }
+        attempts += 1
+        check(attempts < 200) {
+            "current shopping list lock did not converge"
+        }
+    }
+}
 
 private fun restockBoughtEntry(
     tx: TransactionalSession,
@@ -511,7 +549,7 @@ private fun validateName(value: String?): Either<KitchenError, String> {
     if (value == null || value.isBlank()) {
         return KitchenError.Validation("Name is required").left()
     }
-    if (value.contains('\n') || value.contains('\r')) {
+    if (value.any { it in LineSeparators }) {
         return KitchenError.Validation("Name must be a single line").left()
     }
 
@@ -529,7 +567,7 @@ private fun validateCategory(value: String?): Either<KitchenError, String> {
     if (value == null) {
         return DefaultCategory.right()
     }
-    if (value.contains('\n') || value.contains('\r')) {
+    if (value.any { it in LineSeparators }) {
         return KitchenError.Validation("Category must be a single line").left()
     }
 

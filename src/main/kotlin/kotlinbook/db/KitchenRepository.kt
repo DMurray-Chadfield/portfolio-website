@@ -256,6 +256,17 @@ fun lockKitchenShoppingList(
         )
         ?.let { withKitchenEntries(dbSess, it) }
 
+fun lockCurrentKitchenShoppingList(dbSess: Session): KitchenShoppingList? =
+    dbSess
+        .single(
+            queryOf(
+                "SELECT * FROM kitchen_shopping_list" +
+                    " WHERE current_slot = 1 FOR UPDATE"
+            ),
+            ::mapFromRow
+        )
+        ?.let { withKitchenEntries(dbSess, it) }
+
 fun listCompletedKitchenShoppingLists(
     dbSess: Session
 ): List<KitchenShoppingList> =
