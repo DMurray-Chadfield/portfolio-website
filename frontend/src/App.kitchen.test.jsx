@@ -3,6 +3,11 @@ import { render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import App from "./App"
 import { useAuth } from "./context/AuthContext"
+import {
+  getCurrentShoppingList,
+  getShoppingHistory,
+  getShoppingList
+} from "./lib/kitchen/api"
 
 vi.mock("./context/AuthContext", () => ({
   useAuth: vi.fn()
@@ -23,7 +28,12 @@ vi.mock("./lib/kitchen/api", () => ({
   removeShoppingEntry: vi.fn(),
   completeShoppingList: vi.fn(),
   getShoppingHistory: vi.fn().mockResolvedValue({ success: true, lists: [] }),
-  getShoppingList: vi.fn()
+  getShoppingList: vi.fn(),
+  getShoppingListExport: vi.fn().mockResolvedValue(""),
+  shoppingListExportUrl: vi.fn(
+    (listId, format) =>
+      `/api/kitchen/shopping-lists/${listId}/export?format=${format}`
+  )
 }))
 
 function renderAt(path) {
@@ -99,5 +109,68 @@ describe("App Kitchen routes", () => {
     expect(
       screen.getByRole("button", { name: "Complete list" })
     ).toBeDisabled()
+  })
+
+  it("renders the shopping history route for whitelisted users", async () => {
+    useAuth.mockReturnValue({
+      user: { email: "kitchen@example.com", canAccessKitchen: true },
+      isLoading: false,
+      login: vi.fn(),
+      logout: vi.fn()
+    })
+    getCurrentShoppingList.mockResolvedValue({
+      success: true,
+      list: {
+        id: 1,
+        current: true,
+        createdAt: "2026-12-02T08:00:00Z",
+        completedAt: null,
+        entries: []
+      },
+      suggestions: []
+    })
+    getShoppingHistory.mockResolvedValue({
+      success: true,
+      lists: [
+        {
+          id: 2,
+          current: false,
+          createdAt: "2026-12-01T10:00:00Z",
+          completedAt: "2026-12-01T17:30:00Z",
+          entries: []
+        }
+      ]
+    })
+
+    renderAt("/kitchen/history")
+
+    expect(
+      await screen.findByRole("heading", { name: "Shopping history" })
+    ).toBeInTheDocument()
+  })
+
+  it("renders the print route for whitelisted users", async () => {
+    useAuth.mockReturnValue({
+      user: { email: "kitchen@example.com", canAccessKitchen: true },
+      isLoading: false,
+      login: vi.fn(),
+      logout: vi.fn()
+    })
+    getShoppingList.mockResolvedValue({
+      success: true,
+      list: {
+        id: 2,
+        current: false,
+        createdAt: "2026-12-01T10:00:00Z",
+        completedAt: "2026-12-01T17:30:00Z",
+        entries: []
+      }
+    })
+
+    renderAt("/kitchen/print/2")
+
+    expect(
+      await screen.findByRole("heading", { name: "Shopping list" })
+    ).toBeInTheDocument()
   })
 })

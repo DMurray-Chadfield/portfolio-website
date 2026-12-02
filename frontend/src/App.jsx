@@ -11,6 +11,9 @@ import GurpsCreatorPage from "./pages/gurps/GurpsCreatorPage"
 import KitchenLayout from "./pages/kitchen/KitchenLayout"
 import KitchenInventoryPage from "./pages/kitchen/KitchenInventoryPage"
 import ShoppingListPage from "./pages/kitchen/ShoppingListPage"
+import ShoppingHistoryPage from "./pages/kitchen/ShoppingHistoryPage"
+import ShoppingListDetailPage from "./pages/kitchen/ShoppingListDetailPage"
+import KitchenPrintPage from "./pages/kitchen/KitchenPrintPage"
 
 function App() {
   const { pathname } = useLocation()
@@ -53,9 +56,9 @@ function App() {
             <Route index element={<Navigate to="inventory" replace />} />
             <Route path="inventory" element={<KitchenInventoryPage />} />
             <Route path="shopping" element={<ShoppingListPage />} />
-            <Route path="history" element={<Navigate to="/kitchen/inventory" replace />} />
-            <Route path="history/:listId" element={<Navigate to="/kitchen/inventory" replace />} />
-            <Route path="print/:listId" element={<Navigate to="/kitchen/inventory" replace />} />
+            <Route path="history" element={<ShoppingHistoryPage />} />
+            <Route path="history/:listId" element={<ShoppingListDetailPage />} />
+            <Route path="print/:listId" element={<KitchenPrintPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
