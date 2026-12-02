@@ -19,6 +19,9 @@ function Navbar() {
         <nav className="site-nav" aria-label="Main">
           <Link to="/">Home</Link>
           <Link to="/family-tree">Family Tree</Link>
+          {user?.canAccessKitchen === true && (
+            <Link to="/kitchen/inventory">Kitchen</Link>
+          )}
           {user === null ? (
             <Link to="/login">Login</Link>
           ) : (

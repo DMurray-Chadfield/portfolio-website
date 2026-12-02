@@ -2,11 +2,22 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom"
 import Navbar from "./components/Navbar"
 import ProtectedRoute from "./components/ProtectedRoute"
 import { GurpsCharacterProvider } from "./context/GurpsCharacterContext"
+import { KitchenProvider } from "./context/KitchenContext"
 import LandingPage from "./pages/LandingPage"
 import LoginPage from "./pages/LoginPage"
 import ProfilePage from "./pages/ProfilePage"
 import RoyalTreePage from "./pages/royalTree/RoyalTreePage"
 import GurpsCreatorPage from "./pages/gurps/GurpsCreatorPage"
+import KitchenLayout from "./pages/kitchen/KitchenLayout"
+
+function KitchenPlaceholder() {
+  return (
+    <section className="kitchen-placeholder">
+      <h2>Inventory</h2>
+      <p>The Kitchen inventory interface is coming soon.</p>
+    </section>
+  )
+}
 
 function App() {
   const { pathname } = useLocation()
@@ -36,6 +47,23 @@ function App() {
             }
           />
           <Route path="/family-tree" element={<RoyalTreePage />} />
+          <Route
+            path="/kitchen"
+            element={
+              <ProtectedRoute requireKitchen={true}>
+                <KitchenProvider>
+                  <KitchenLayout />
+                </KitchenProvider>
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<Navigate to="inventory" replace />} />
+            <Route path="inventory" element={<KitchenPlaceholder />} />
+            <Route path="shopping" element={<Navigate to="/kitchen/inventory" replace />} />
+            <Route path="history" element={<Navigate to="/kitchen/inventory" replace />} />
+            <Route path="history/:listId" element={<Navigate to="/kitchen/inventory" replace />} />
+            <Route path="print/:listId" element={<Navigate to="/kitchen/inventory" replace />} />
+          </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
