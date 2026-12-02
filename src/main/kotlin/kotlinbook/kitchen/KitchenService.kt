@@ -13,6 +13,7 @@ import kotlinbook.db.findKitchenStockItemByNameKey
 import kotlinbook.db.getCurrentKitchenShoppingList
 import kotlinbook.db.getKitchenShoppingEntry
 import kotlinbook.db.getKitchenStockItem
+import kotlinbook.db.linkKitchenShoppingEntryToStock
 import kotlinbook.db.updateKitchenShoppingEntryDetails
 import kotlinbook.db.updateKitchenShoppingEntrySource
 import kotlinbook.db.updateKitchenStockItem
@@ -226,6 +227,14 @@ fun ensureEssentialEntry(
         category = stockItem.category,
         essential = true
     )
+    if (existing.stockItemId != stockItem.id) {
+        linkKitchenShoppingEntryToStock(
+            tx,
+            actorId,
+            existing.id,
+            stockItem.id
+        )
+    }
     if (existing.source != ShoppingEntrySource.ESSENTIAL_AUTO) {
         updateKitchenShoppingEntrySource(
             tx,

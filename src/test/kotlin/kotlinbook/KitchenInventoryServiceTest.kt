@@ -165,6 +165,41 @@ class KitchenInventoryServiceTest {
     }
 
     @Test
+    fun essentialLowOrOutAdoptsExistingManualEntryWithTheSameName() =
+        testTx { tx ->
+            val listId = getCurrentKitchenShoppingList(tx)!!.id
+            val manual = createKitchenShoppingEntry(
+                dbSess = tx,
+                actorId = 1,
+                listId = listId,
+                stockItemId = null,
+                name = "Milk",
+                nameKey = "milk",
+                category = "Other",
+                essential = false,
+                source = ShoppingEntrySource.MANUAL
+            )
+
+            val item = createStockItem(
+                tx,
+                1,
+                KitchenStockInput(
+                    name = "Milk",
+                    category = "Dairy",
+                    essential = true,
+                    lowOrOut = true
+                )
+            ).rightOrFail()
+
+            val entry = currentEntry(tx, "milk")!!
+            assertEquals(manual.id, entry.id)
+            assertEquals(item.id, entry.stockItemId)
+            assertEquals("Dairy", entry.category)
+            assertTrue(entry.essential)
+            assertEquals(ShoppingEntrySource.ESSENTIAL_AUTO, entry.source)
+        }
+
+    @Test
     fun nonEssentialLowOrOutCreatesNoCurrentEntry() = testTx { tx ->
         val item = createStockItem(
             tx,

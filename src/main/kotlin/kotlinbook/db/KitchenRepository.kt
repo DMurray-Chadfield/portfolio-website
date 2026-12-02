@@ -442,6 +442,32 @@ fun updateKitchenShoppingEntryDetails(
     return if (updated == 0) null else getKitchenShoppingEntry(dbSess, id)
 }
 
+fun linkKitchenShoppingEntryToStock(
+    dbSess: Session,
+    actorId: Long?,
+    id: Long,
+    stockItemId: Long
+): KitchenShoppingEntry? {
+    val updated = dbSess.update(
+        queryOf(
+            """
+                UPDATE kitchen_shopping_entry
+                SET stock_item_id = :stockItemId,
+                    updated_by = NULLIF(:actorId, -1),
+                    updated_at = now()
+                WHERE id = :id
+            """.trimIndent(),
+            mapOf(
+                "actorId" to (actorId ?: NoId),
+                "id" to id,
+                "stockItemId" to stockItemId
+            )
+        )
+    )
+
+    return if (updated == 0) null else getKitchenShoppingEntry(dbSess, id)
+}
+
 fun updateKitchenShoppingEntrySource(
     dbSess: Session,
     actorId: Long?,
