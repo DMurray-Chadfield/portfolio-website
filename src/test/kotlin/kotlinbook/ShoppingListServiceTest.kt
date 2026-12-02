@@ -302,6 +302,30 @@ class ShoppingListServiceTest {
     }
 
     @Test
+    fun addRejectsUnicodeLineSeparatorsInNameAndCategory() = testTx { tx ->
+        listOf("\u2028", "\u2029", "\u0085").forEach { separator ->
+            val nameError = addShoppingEntry(
+                tx,
+                1,
+                KitchenEntryInput(name = "Milk${separator}Shelf")
+            ).leftOrFail()
+
+            assertTrue(nameError is KitchenError.Validation)
+
+            val categoryError = addShoppingEntry(
+                tx,
+                1,
+                KitchenEntryInput(
+                    name = "Milk",
+                    category = "Dairy${separator}Aisle"
+                )
+            ).leftOrFail()
+
+            assertTrue(categoryError is KitchenError.Validation)
+        }
+    }
+
+    @Test
     fun addRequiresExactlyOneOfNameOrStockItem() = testTx { tx ->
         val stock = createStockItem(
             tx,

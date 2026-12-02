@@ -95,6 +95,14 @@ safe to commit because it only contains placeholders.
 | `KOTLINBOOK_COOKIE_ENCRYPTION_KEY` | Yes | Hex-encoded session cookie encryption key (16 bytes). |
 | `KOTLINBOOK_COOKIE_SIGNING_KEY` | Yes | Hex-encoded session cookie signing key (32 bytes). |
 | `KOTLINBOOK_REMEMBER_ME_KEY` | Yes | Hex-encoded remember-me key. |
+| `KOTLINBOOK_KITCHEN_WHITELIST` | Yes | Comma-separated email addresses allowed to use the Kitchen section. |
+
+`KOTLINBOOK_KITCHEN_WHITELIST` is required: production startup fails when it is
+unset. It is a comma-separated list of email addresses; each entry is trimmed of
+surrounding whitespace and case-folded, so `  Chef@Example.com ` matches
+`chef@example.com`. An empty value denies everyone, including the site owner.
+The whitelist is read only at startup, so changing it requires a restart or
+redeployment.
 
 Generate secure random values for the secrets with:
 

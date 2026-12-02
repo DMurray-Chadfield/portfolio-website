@@ -185,6 +185,57 @@ class KitchenExportTest {
     }
 
     @Test
+    fun csvQuotesUnicodeLineSeparatorsSoRowsCannotBreak() {
+        val list = shoppingList(
+            entry(1, "Milk\u2028Shelf", "Dairy"),
+            entry(2, "Eggs", "Dairy\u2029Aisle"),
+            entry(3, "Bread", "Bakery\u0085Row")
+        )
+
+        assertEquals(
+            "name,category,essential,bought\r\n" +
+                    "Bread,\"Bakery\u0085Row\",false,false\r\n" +
+                    "\"Milk\u2028Shelf\",Dairy,false,false\r\n" +
+                    "Eggs,\"Dairy\u2029Aisle\",false,false\r\n",
+            shoppingListCsv(list)
+        )
+    }
+
+    @Test
+    fun csvGuardsFormulaLeadingNameAndCategoryFields() {
+        val list = shoppingList(
+            entry(1, "=SUM(A1:A9)", "Dairy"),
+            entry(2, "+plus", "Other"),
+            entry(3, "minus", "-2+2"),
+            entry(4, "@home", "@cat"),
+            entry(5, "normal", "Other")
+        )
+
+        assertEquals(
+            "name,category,essential,bought\r\n" +
+                    "minus,'-2+2,false,false\r\n" +
+                    "'@home,'@cat,false,false\r\n" +
+                    "'=SUM(A1:A9),Dairy,false,false\r\n" +
+                    "'+plus,Other,false,false\r\n" +
+                    "normal,Other,false,false\r\n",
+            shoppingListCsv(list)
+        )
+    }
+
+    @Test
+    fun csvKeepsGuardedValuesOutOfOtherColumns() {
+        val list = shoppingList(
+            entry(1, "-2 for 1", "=@home", essential = true, bought = true)
+        )
+
+        assertEquals(
+            "name,category,essential,bought\r\n" +
+                    "'-2 for 1,'=@home,true,true\r\n",
+            shoppingListCsv(list)
+        )
+    }
+
+    @Test
     fun markdownUsesListCreationDateInsteadOfExportDate() {
         val list = shoppingList(
             entry(1, "Milk", "Dairy"),

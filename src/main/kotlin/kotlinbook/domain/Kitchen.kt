@@ -1,6 +1,7 @@
 package kotlinbook.domain
 
 import java.sql.Timestamp
+import java.text.Normalizer
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
@@ -80,7 +81,8 @@ data class ShoppingListView(
 )
 
 fun normaliseKitchenName(value: String): String =
-    value.trim().replace(Regex("""\s+"""), " ").lowercase()
+    Normalizer.normalize(value, Normalizer.Form.NFC)
+        .trim().replace(Regex("""\s+"""), " ").lowercase()
 
 private fun Any?.toZoned(): ZonedDateTime? = when (this) {
     is OffsetDateTime -> toInstant().atZone(ZoneOffset.UTC)

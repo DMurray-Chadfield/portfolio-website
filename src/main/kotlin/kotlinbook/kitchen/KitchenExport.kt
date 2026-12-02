@@ -68,12 +68,23 @@ private fun escapeMarkdown(value: String): String {
     }
 }
 
-private fun csvField(value: String): String =
-    if (value.any { it == ',' || it == '"' || it == '\r' || it == '\n' }) {
-        "\"${value.replace("\"", "\"\"")}\""
+private fun csvField(value: String): String {
+    val guarded = if (value.isNotEmpty() && value[0] in CsvFormulaPrefixes) {
+        "'$value"
     } else {
         value
     }
+
+    return if (guarded.any {
+            it == ',' || it == '"' || it == '\r' || it == '\n' ||
+                    it in CsvLineSeparators
+        }
+    ) {
+        "\"${guarded.replace("\"", "\"\"")}\""
+    } else {
+        guarded
+    }
+}
 
 private val shoppingListOrder =
     compareBy<KitchenShoppingEntry> { !it.essential }
@@ -86,3 +97,7 @@ private val Whitespace = Regex("""\s+""")
 
 private val MarkdownSpecialCharacters =
     setOf('\\', '`', '*', '_', '[', ']', '<', '>', '|')
+
+private val CsvFormulaPrefixes = setOf('=', '+', '-', '@')
+
+private val CsvLineSeparators = setOf('\u2028', '\u2029', '\u0085')

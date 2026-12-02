@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useKitchen } from "../../context/KitchenContext"
+import ExportButtons from "./ExportButtons"
 import ShoppingEntryList from "./ShoppingEntryList"
 import ShoppingSuggestions from "./ShoppingSuggestions"
 
@@ -205,6 +206,8 @@ function ShoppingListPage() {
             acceptingId={acceptingId}
             onAccept={handleAccept}
           />
+
+          {currentList != null && <ExportButtons listId={currentList.id} />}
 
           <section
             className="stock-group shopping-complete-panel"

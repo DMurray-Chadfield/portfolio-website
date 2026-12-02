@@ -269,6 +269,18 @@ class KitchenRepositoryTest {
         assertEquals("whole milk", normaliseKitchenName("  Whole   Milk "))
         assertEquals("olive oil", normaliseKitchenName("olive\toil"))
     }
+
+    @Test
+    fun normaliseKitchenNameFoldsUnicodeComposition() {
+        assertEquals(
+            normaliseKitchenName("Caf\u00e9"),
+            normaliseKitchenName("Cafe\u0301")
+        )
+        assertEquals(
+            normaliseKitchenName("Cr\u00e8me Br\u00fbl\u00e9e"),
+            normaliseKitchenName("Cre\u0300me Bru\u0302le\u0301e")
+        )
+    }
 }
 
 private fun countCurrentLists(dbSess: Session): Long =

@@ -61,6 +61,43 @@ class KitchenInventoryServiceTest {
     }
 
     @Test
+    fun rejectsUnicodeLineSeparatorsInNamesAndCategories() = testTx { tx ->
+        listOf("\u2028", "\u2029", "\u0085").forEach { separator ->
+            val nameError = createStockItem(
+                tx,
+                1,
+                KitchenStockInput(name = "Milk${separator}Shelf")
+            ).leftOrFail()
+
+            assertTrue(nameError is KitchenError.Validation)
+
+            val categoryError = createStockItem(
+                tx,
+                1,
+                KitchenStockInput(
+                    name = "Milk",
+                    category = "Dairy${separator}Aisle"
+                )
+            ).leftOrFail()
+
+            assertTrue(categoryError is KitchenError.Validation)
+        }
+    }
+
+    @Test
+    fun composedAndDecomposedNameVariantsConflictOnStock() = testTx { tx ->
+        createStockItem(tx, 1, KitchenStockInput(name = "Caf\u00e9")).rightOrFail()
+
+        val error = createStockItem(
+            tx,
+            1,
+            KitchenStockInput(name = "Cafe\u0301")
+        ).leftOrFail()
+
+        assertTrue(error is KitchenError.Conflict)
+    }
+
+    @Test
     fun acceptsNamesAndCategoriesAtTheirLimits() = testTx { tx ->
         val name = "a".repeat(120)
         val category = "b".repeat(80)

@@ -208,6 +208,31 @@ describe("ShoppingListPage", () => {
     )
   })
 
+  it("offers Markdown, CSV and print actions for the current list", () => {
+    renderPage()
+
+    const exports = screen.getByRole("region", { name: "Export and print" })
+
+    expect(
+      within(exports).getByRole("button", { name: "Copy Markdown" })
+    ).toBeInTheDocument()
+    expect(
+      within(exports).getByRole("link", { name: "Download Markdown" })
+    ).toHaveAttribute(
+      "href",
+      `/api/kitchen/shopping-lists/${currentList.id}/export?format=markdown`
+    )
+    expect(
+      within(exports).getByRole("link", { name: "Download CSV" })
+    ).toHaveAttribute(
+      "href",
+      `/api/kitchen/shopping-lists/${currentList.id}/export?format=csv`
+    )
+    expect(
+      within(exports).getByRole("button", { name: "Print" })
+    ).toBeInTheDocument()
+  })
+
   it("keeps completion disabled while the list is empty", () => {
     renderPage({
       list: { ...currentList, entries: [] },

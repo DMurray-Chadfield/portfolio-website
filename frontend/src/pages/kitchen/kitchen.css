@@ -524,58 +524,6 @@
   cursor: default;
 }
 
-@media (max-width: 900px) {
-  .kitchen-inventory-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .stock-form {
-    position: static;
-    order: -1;
-  }
-
-  .stock-row {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .stock-row-actions {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .kitchen-shopping-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .kitchen-shopping-side {
-    position: static;
-  }
-
-  .shopping-entry {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .shopping-entry .shopping-action {
-    width: 100%;
-  }
-
-  .kitchen-history-item {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .kitchen-history-item .shopping-action {
-    width: 100%;
-    text-align: center;
-  }
-
-  .export-action {
-    flex: 1 1 auto;
-  }
-}
-
 .kitchen-history,
 .kitchen-detail,
 .kitchen-print {
@@ -766,6 +714,58 @@
   font-size: 1.15rem;
 }
 
+@media (max-width: 900px) {
+  .kitchen-inventory-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .stock-form {
+    position: static;
+    order: -1;
+  }
+
+  .stock-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .stock-row-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .kitchen-shopping-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .kitchen-shopping-side {
+    position: static;
+  }
+
+  .shopping-entry {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .shopping-entry .shopping-action {
+    width: 100%;
+  }
+
+  .kitchen-history-item {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .kitchen-history-item .shopping-action {
+    width: 100%;
+    text-align: center;
+  }
+
+  .export-action {
+    flex: 1 1 auto;
+  }
+}
+
 @media print {
   @page {
     margin: 1.5cm;
@@ -776,7 +776,10 @@
   .kitchen-no-print,
   .export-buttons,
   .kitchen-shell form,
-  .shopping-suggestions {
+  .shopping-suggestions,
+  .shopping-entry-check input,
+  .kitchen-shopping .shopping-action,
+  .shopping-complete-panel {
     display: none !important;
   }
 
