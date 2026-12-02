@@ -145,10 +145,31 @@ fun updateKitchenStockItem(
     return if (updated == 0) null else getKitchenStockItem(dbSess, id)
 }
 
-fun deleteKitchenStockItem(dbSess: Session, id: Long): Boolean =
+fun deleteKitchenStockItem(dbSess: Session, id: Long): Boolean {
+    val stockItem = getKitchenStockItem(dbSess, id) ?: return false
+
     dbSess.update(
+        queryOf(
+            """
+                DELETE FROM kitchen_shopping_entry
+                WHERE list_id IN (
+                    SELECT id
+                    FROM kitchen_shopping_list
+                    WHERE current_slot = 1
+                )
+                  AND (stock_item_id = :stockItemId OR name_key = :nameKey)
+            """.trimIndent(),
+            mapOf(
+                "stockItemId" to id,
+                "nameKey" to stockItem.nameKey
+            )
+        )
+    )
+
+    return dbSess.update(
         queryOf("DELETE FROM kitchen_stock_item WHERE id = ?", id)
     ) > 0
+}
 
 fun listKitchenShoppingEntries(
     dbSess: Session,
@@ -425,25 +446,6 @@ fun deleteKitchenShoppingEntry(dbSess: Session, id: Long): Boolean =
     dbSess.update(
         queryOf("DELETE FROM kitchen_shopping_entry WHERE id = ?", id)
     ) > 0
-
-fun deleteCurrentKitchenEntriesForStock(
-    dbSess: Session,
-    stockItemId: Long
-): Int =
-    dbSess.update(
-        queryOf(
-            """
-                DELETE FROM kitchen_shopping_entry
-                WHERE stock_item_id = ?
-                  AND list_id IN (
-                    SELECT id
-                    FROM kitchen_shopping_list
-                    WHERE current_slot = 1
-                  )
-            """.trimIndent(),
-            stockItemId
-        )
-    )
 
 private fun withKitchenEntries(
     dbSess: Session,

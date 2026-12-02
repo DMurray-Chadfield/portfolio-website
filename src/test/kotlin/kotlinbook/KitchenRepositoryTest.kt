@@ -41,13 +41,18 @@ class KitchenRepositoryTest {
             nameKey = normaliseKitchenName("  Whole   Milk "),
             category = "Dairy",
             essential = true,
-            lowOrOut = true
+            lowOrOut = false
         )
 
         val loaded = getKitchenStockItem(dbSess, created.id)
 
-        assertEquals(created, loaded)
-        assertEquals("whole milk", loaded?.nameKey)
+        assertNotNull(loaded)
+        assertEquals(created.id, loaded.id)
+        assertEquals("Whole Milk", loaded.name)
+        assertEquals("whole milk", loaded.nameKey)
+        assertEquals("Dairy", loaded.category)
+        assertTrue(loaded.essential)
+        assertFalse(loaded.lowOrOut)
     }
 
     @Test
@@ -171,6 +176,57 @@ class KitchenRepositoryTest {
         assertEquals("Olive Oil", archivedEntry.name)
         assertEquals("olive oil", archivedEntry.nameKey)
         assertFalse(archivedEntry.bought)
+    }
+
+    @Test
+    fun deletingStockRemovesLinkedAndMatchingCurrentEntries() = testTx { dbSess ->
+        val current = getCurrentKitchenShoppingList(dbSess)!!
+        val linkedStock = createKitchenStockItem(
+            dbSess = dbSess,
+            actorId = null,
+            name = "Whole Milk",
+            nameKey = "whole milk",
+            category = "Dairy",
+            essential = true,
+            lowOrOut = true
+        )
+        val linkedEntry = createKitchenShoppingEntry(
+            dbSess = dbSess,
+            actorId = null,
+            listId = current.id,
+            stockItemId = linkedStock.id,
+            name = linkedStock.name,
+            nameKey = linkedStock.nameKey,
+            category = linkedStock.category,
+            essential = linkedStock.essential,
+            source = ShoppingEntrySource.ESSENTIAL_AUTO
+        )
+        val nameOnlyStock = createKitchenStockItem(
+            dbSess = dbSess,
+            actorId = null,
+            name = "Bread",
+            nameKey = "bread",
+            category = "Bakery",
+            essential = false,
+            lowOrOut = false
+        )
+        val nameOnlyEntry = createKitchenShoppingEntry(
+            dbSess = dbSess,
+            actorId = null,
+            listId = current.id,
+            stockItemId = null,
+            name = nameOnlyStock.name,
+            nameKey = nameOnlyStock.nameKey,
+            category = nameOnlyStock.category,
+            essential = nameOnlyStock.essential,
+            source = ShoppingEntrySource.MANUAL
+        )
+
+        assertTrue(deleteKitchenStockItem(dbSess, linkedStock.id))
+        assertTrue(deleteKitchenStockItem(dbSess, nameOnlyStock.id))
+
+        assertNull(getKitchenShoppingEntry(dbSess, linkedEntry.id))
+        assertNull(getKitchenShoppingEntry(dbSess, nameOnlyEntry.id))
     }
 
     @Test
