@@ -1,6 +1,9 @@
 package kotlinbook.web
 
 import com.google.gson.Gson
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.withCharset
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
 import io.ktor.server.request.receiveText
@@ -28,9 +31,12 @@ import kotlinbook.kitchen.deleteStockItem
 import kotlinbook.kitchen.getShoppingList
 import kotlinbook.kitchen.removeShoppingEntry
 import kotlinbook.kitchen.setShoppingEntryBought
+import kotlinbook.kitchen.shoppingListCsv
 import kotlinbook.kitchen.shoppingListHistory
+import kotlinbook.kitchen.shoppingListMarkdown
 import kotlinbook.kitchen.updateStockItem
 import kotlinbook.web.response.JsonWebResponse
+import kotlinbook.web.response.TextWebResponse
 import kotlinbook.web.response.WebResponse
 import javax.sql.DataSource
 
@@ -153,6 +159,38 @@ fun Route.kitchenRoutes(
                 getShoppingList(dbSess, id).fold(
                     { it.toWebResponse() },
                     { shoppingListResponse(it) }
+                )
+            }
+        })
+
+        get("/{id}/export", kitchenWebResponseDb(
+            config,
+            dataSource
+        ) { dbSess, _ ->
+            val id = shoppingListId()
+            val format = call.request.queryParameters["format"]?.lowercase()
+            if (id == null) {
+                invalidPayloadResponse()
+            } else {
+                getShoppingList(dbSess, id).fold(
+                    { it.toWebResponse() },
+                    { list ->
+                        when (format) {
+                            "markdown" -> exportResponse(
+                                list,
+                                "text/markdown",
+                                "md",
+                                shoppingListMarkdown(list)
+                            )
+                            "csv" -> exportResponse(
+                                list,
+                                "text/csv",
+                                "csv",
+                                shoppingListCsv(list)
+                            )
+                            else -> invalidExportFormatResponse()
+                        }
+                    }
                 )
             }
         })
@@ -301,6 +339,32 @@ private fun invalidPayloadResponse(): WebResponse =
             "error" to "Invalid request payload"
         ),
         statusCode = 400
+    )
+
+private fun invalidExportFormatResponse(): WebResponse =
+    JsonWebResponse(
+        mapOf(
+            "success" to false,
+            "error" to "Unsupported export format"
+        ),
+        statusCode = 400
+    )
+
+private fun exportResponse(
+    list: KitchenShoppingList,
+    contentType: String,
+    extension: String,
+    body: String
+): WebResponse =
+    TextWebResponse(
+        body = body,
+        contentType = ContentType.parse(contentType)
+            .withCharset(Charsets.UTF_8),
+        headers = mapOf(
+            HttpHeaders.ContentDisposition to listOf(
+                "attachment; filename=\"shopping-list-${list.id}.$extension\""
+            )
+        )
     )
 
 private suspend fun PipelineContext<Unit, ApplicationCall>.receiveStockInput(): KitchenStockInput? =
