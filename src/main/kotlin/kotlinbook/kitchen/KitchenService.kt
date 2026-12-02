@@ -3,6 +3,7 @@ package kotlinbook.kitchen
 import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
+import kotlinbook.db.archiveKitchenShoppingList
 import kotlinbook.db.createCurrentKitchenShoppingList
 import kotlinbook.db.createKitchenShoppingEntry
 import kotlinbook.db.createKitchenStockItem
@@ -16,7 +17,9 @@ import kotlinbook.db.getKitchenShoppingList
 import kotlinbook.db.getKitchenStockItem
 import kotlinbook.db.linkKitchenShoppingEntryToStock
 import kotlinbook.db.listCompletedKitchenShoppingLists
+import kotlinbook.db.listKitchenStockItems
 import kotlinbook.db.listKitchenSuggestions
+import kotlinbook.db.lockKitchenShoppingList
 import kotlinbook.db.updateKitchenShoppingEntryBought
 import kotlinbook.db.updateKitchenShoppingEntryDetails
 import kotlinbook.db.updateKitchenShoppingEntrySource
@@ -330,6 +333,52 @@ fun getShoppingList(
     getKitchenShoppingList(dbSess, listId)?.right()
         ?: KitchenError.NotFound("Shopping list not found").left()
 
+fun completeShoppingList(
+    tx: TransactionalSession,
+    actorId: Long,
+    listId: Long
+): Either<KitchenError, ShoppingListView> {
+    val list = lockKitchenShoppingList(tx, listId)
+        ?: return KitchenError.NotFound("Shopping list not found").left()
+
+    if (!list.current) {
+        return KitchenError.Conflict(
+            "Only the current shopping list can be completed"
+        ).left()
+    }
+    if (list.entries.isEmpty()) {
+        return KitchenError.Conflict(
+            "An empty shopping list cannot be completed"
+        ).left()
+    }
+
+    val (bought, unticked) = list.entries.partition { it.bought }
+    bought.forEach { restockBoughtEntry(tx, actorId, it) }
+
+    archiveKitchenShoppingList(tx, actorId, listId)
+    val newList = createCurrentKitchenShoppingList(tx, actorId)
+
+    unticked.forEach { entry ->
+        createKitchenShoppingEntry(
+            dbSess = tx,
+            actorId = actorId,
+            listId = newList.id,
+            stockItemId = entry.stockItemId,
+            name = entry.name,
+            nameKey = entry.nameKey,
+            category = entry.category,
+            essential = entry.essential,
+            source = entry.source
+        )
+    }
+
+    listKitchenStockItems(tx)
+        .filter { it.essential && it.lowOrOut }
+        .forEach { ensureEssentialEntry(tx, actorId, it) }
+
+    return currentShoppingListView(tx, actorId).right()
+}
+
 fun ensureEssentialEntry(
     tx: TransactionalSession,
     actorId: Long,
@@ -395,6 +444,42 @@ private fun isOnCurrentList(
     entry: KitchenShoppingEntry
 ): Boolean =
     getCurrentKitchenShoppingList(tx)?.id == entry.listId
+
+private fun restockBoughtEntry(
+    tx: TransactionalSession,
+    actorId: Long,
+    entry: KitchenShoppingEntry
+) {
+    val stock = entry.stockItemId?.let { getKitchenStockItem(tx, it) }
+        ?: findKitchenStockItemByNameKey(tx, entry.nameKey)
+
+    when {
+        stock != null -> {
+            if (stock.lowOrOut) {
+                updateKitchenStockItem(
+                    dbSess = tx,
+                    actorId = actorId,
+                    id = stock.id,
+                    name = stock.name,
+                    nameKey = stock.nameKey,
+                    category = stock.category,
+                    essential = stock.essential,
+                    lowOrOut = false
+                )
+            }
+        }
+
+        entry.stockItemId == null -> createKitchenStockItem(
+            dbSess = tx,
+            actorId = actorId,
+            name = entry.name,
+            nameKey = entry.nameKey,
+            category = entry.category,
+            essential = false,
+            lowOrOut = false
+        )
+    }
+}
 
 private fun syncEntry(
     tx: TransactionalSession,

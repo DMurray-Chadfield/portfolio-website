@@ -16,10 +16,12 @@ import kotlinbook.db.listKitchenStockItems
 import kotlinbook.domain.KitchenShoppingEntry
 import kotlinbook.domain.KitchenShoppingList
 import kotlinbook.domain.KitchenStockItem
+import kotlinbook.domain.ShoppingListView
 import kotlinbook.kitchen.KitchenEntryInput
 import kotlinbook.kitchen.KitchenError
 import kotlinbook.kitchen.KitchenStockInput
 import kotlinbook.kitchen.addShoppingEntry
+import kotlinbook.kitchen.completeShoppingList
 import kotlinbook.kitchen.createStockItem
 import kotlinbook.kitchen.currentShoppingListView
 import kotlinbook.kitchen.deleteStockItem
@@ -154,6 +156,21 @@ fun Route.kitchenRoutes(
                 )
             }
         })
+
+        post("/{id}/complete", kitchenWebResponseTx(
+            config,
+            dataSource
+        ) { txSess, user ->
+            val id = shoppingListId()
+            if (id == null) {
+                invalidPayloadResponse()
+            } else {
+                completeShoppingList(txSess, user.id!!, id).fold(
+                    { it.toWebResponse() },
+                    { shoppingListViewResponse(it) }
+                )
+            }
+        })
     }
 
     route("/api/kitchen/shopping-entries") {
@@ -220,6 +237,17 @@ private fun shoppingListResponse(
         mapOf(
             "success" to true,
             "list" to shoppingListJson(list)
+        )
+    )
+
+private fun shoppingListViewResponse(
+    view: ShoppingListView
+): WebResponse =
+    JsonWebResponse(
+        mapOf(
+            "success" to true,
+            "list" to shoppingListJson(view.list),
+            "suggestions" to view.suggestions.map(::stockItemJson)
         )
     )
 
