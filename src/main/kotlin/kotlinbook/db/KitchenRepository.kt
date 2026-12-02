@@ -442,6 +442,32 @@ fun updateKitchenShoppingEntryDetails(
     return if (updated == 0) null else getKitchenShoppingEntry(dbSess, id)
 }
 
+fun updateKitchenShoppingEntrySource(
+    dbSess: Session,
+    actorId: Long?,
+    id: Long,
+    source: ShoppingEntrySource
+): KitchenShoppingEntry? {
+    val updated = dbSess.update(
+        queryOf(
+            """
+                UPDATE kitchen_shopping_entry
+                SET source = :source,
+                    updated_by = NULLIF(:actorId, -1),
+                    updated_at = now()
+                WHERE id = :id
+            """.trimIndent(),
+            mapOf(
+                "actorId" to (actorId ?: NoId),
+                "id" to id,
+                "source" to source.name
+            )
+        )
+    )
+
+    return if (updated == 0) null else getKitchenShoppingEntry(dbSess, id)
+}
+
 fun deleteKitchenShoppingEntry(dbSess: Session, id: Long): Boolean =
     dbSess.update(
         queryOf("DELETE FROM kitchen_shopping_entry WHERE id = ?", id)

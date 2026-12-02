@@ -34,6 +34,7 @@ import kotlinbook.db.mapFromRow
 import kotlinbook.domain.User
 import kotlinbook.web.canAccessKitchen
 import kotlinbook.web.html.AppLayout
+import kotlinbook.web.kitchenRoutes
 import kotlinbook.web.response.HtmlWebResponse
 import kotlinbook.web.response.JsonWebResponse
 import kotlinbook.web.response.TextWebResponse
@@ -267,6 +268,8 @@ fun Application.createKtorApplication(webappConfig: WebappConfig, dataSource: Da
             call.sessions.clear<UserSession>()
             JsonWebResponse(mapOf("success" to true))
         })
+
+        kitchenRoutes(webappConfig, dataSource)
 
         singlePageApplication {
             if (webappConfig.useFileSystemAssets) {
