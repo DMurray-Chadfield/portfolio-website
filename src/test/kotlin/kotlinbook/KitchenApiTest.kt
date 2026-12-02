@@ -28,6 +28,7 @@ import kotlinbook.util.testAppConfig
 import kotlinbook.util.testDataSource
 import kotliquery.queryOf
 import kotliquery.sessionOf
+import java.time.Instant
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -643,6 +644,41 @@ class KitchenApiTest {
                 ((it as Map<*, *>)["id"] as Number).toLong() == currentId
             }
         )
+    }
+
+    @Test
+    fun shoppingListPayloadsIncludeIsoTimestamps() = testApplication {
+        val client = startApp()
+        client.login(KITCHEN_EMAIL)
+
+        val current = client.get("$SHOPPING_LISTS_PATH/current")
+            .json()["list"] as Map<*, *>
+        val currentCreatedAt = current["createdAt"] as String
+        assertEquals(
+            currentCreatedAt,
+            Instant.parse(currentCreatedAt).toString()
+        )
+        assertNull(current["completedAt"])
+
+        val archived = insertArchivedList("Archived Bread")
+        val single = client.get("$SHOPPING_LISTS_PATH/${archived.listId}")
+            .json()["list"] as Map<*, *>
+        val singleCreatedAt = single["createdAt"] as String
+        val singleCompletedAt = single["completedAt"] as String
+        assertEquals(
+            singleCreatedAt,
+            Instant.parse(singleCreatedAt).toString()
+        )
+        assertEquals(
+            singleCompletedAt,
+            Instant.parse(singleCompletedAt).toString()
+        )
+
+        val completed = client.get("$SHOPPING_LISTS_PATH/completed")
+            .json()["lists"] as List<*>
+        val archivedPayload = completed.single() as Map<*, *>
+        assertNotNull(archivedPayload["createdAt"])
+        assertNotNull(archivedPayload["completedAt"])
     }
 
     @Test

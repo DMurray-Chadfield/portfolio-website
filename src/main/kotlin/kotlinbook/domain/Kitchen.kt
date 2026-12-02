@@ -1,5 +1,10 @@
 package kotlinbook.domain
 
+import java.sql.Timestamp
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+
 enum class ShoppingEntrySource { ESSENTIAL_AUTO, MANUAL }
 
 data class KitchenStockItem(
@@ -51,7 +56,9 @@ data class KitchenShoppingEntry(
 data class KitchenShoppingList(
     val id: Long,
     val current: Boolean,
-    val entries: List<KitchenShoppingEntry>
+    val entries: List<KitchenShoppingEntry>,
+    val createdAt: ZonedDateTime? = null,
+    val completedAt: ZonedDateTime? = null
 ) {
     companion object {
         fun fromRow(
@@ -60,7 +67,9 @@ data class KitchenShoppingList(
         ) = KitchenShoppingList(
             id = row["id"] as Long,
             current = (row["current_slot"] as Number?)?.toInt() == 1,
-            entries = entries
+            entries = entries,
+            createdAt = row["created_at"].toZoned(),
+            completedAt = row["completed_at"].toZoned()
         )
     }
 }
@@ -72,3 +81,12 @@ data class ShoppingListView(
 
 fun normaliseKitchenName(value: String): String =
     value.trim().replace(Regex("""\s+"""), " ").lowercase()
+
+private fun Any?.toZoned(): ZonedDateTime? = when (this) {
+    is OffsetDateTime -> toInstant().atZone(ZoneOffset.UTC)
+    is Timestamp -> toInstant().atZone(ZoneOffset.UTC)
+    null -> null
+    else -> throw IllegalArgumentException(
+        "Unexpected timestamp type: ${this.javaClass}"
+    )
+}

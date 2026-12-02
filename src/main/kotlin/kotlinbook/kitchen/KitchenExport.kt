@@ -3,6 +3,7 @@ package kotlinbook.kitchen
 import kotlinbook.domain.KitchenShoppingEntry
 import kotlinbook.domain.KitchenShoppingList
 import java.time.LocalDate
+import java.time.ZoneOffset
 
 fun shoppingListMarkdown(
     list: KitchenShoppingList,
@@ -11,9 +12,13 @@ fun shoppingListMarkdown(
     val ordered = list.entries.sortedWith(shoppingListOrder)
     val essential = ordered.filter { it.essential }
     val other = ordered.filterNot { it.essential }
+    val headingDate = list.createdAt
+        ?.withZoneSameInstant(ZoneOffset.UTC)
+        ?.toLocalDate()
+        ?: date
 
     return buildString {
-        append("# Shopping List - ").append(date).append("\n\n")
+        append("# Shopping List - ").append(headingDate).append("\n\n")
         append(
             listOf(
                 markdownSection("Essential", essential),

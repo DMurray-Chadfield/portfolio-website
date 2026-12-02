@@ -5,6 +5,7 @@ import kotlinbook.db.createKitchenStockItem
 import kotlinbook.db.deleteKitchenStockItem
 import kotlinbook.db.getCurrentKitchenShoppingList
 import kotlinbook.db.getKitchenShoppingEntry
+import kotlinbook.db.getKitchenShoppingList
 import kotlinbook.db.getKitchenStockItem
 import kotlinbook.db.listCompletedKitchenShoppingLists
 import kotlinbook.db.mapFromRow
@@ -227,6 +228,40 @@ class KitchenRepositoryTest {
 
         assertNull(getKitchenShoppingEntry(dbSess, linkedEntry.id))
         assertNull(getKitchenShoppingEntry(dbSess, nameOnlyEntry.id))
+    }
+
+    @Test
+    fun shoppingListsExposeCreationAndCompletionTimestamps() = testTx { dbSess ->
+        val current = getCurrentKitchenShoppingList(dbSess)!!
+        assertNotNull(current.createdAt)
+        assertNull(current.completedAt)
+
+        val archivedId = dbSess.updateAndReturnGeneratedKey(
+            queryOf(
+                """
+                    INSERT INTO kitchen_shopping_list (
+                      current_slot,
+                      completed_at
+                    )
+                    VALUES (NULL, now())
+                """.trimIndent()
+            )
+        )!!
+
+        val archived = getKitchenShoppingList(dbSess, archivedId)
+
+        assertNotNull(archived)
+        assertNotNull(archived.createdAt)
+        assertNotNull(archived.completedAt)
+        assertTrue(
+            !archived.completedAt!!.isBefore(archived.createdAt)
+        )
+
+        val history = listCompletedKitchenShoppingLists(dbSess)
+
+        assertEquals(listOf(archivedId), history.map { it.id })
+        assertTrue(history.all { it.createdAt != null })
+        assertTrue(history.all { it.completedAt != null })
     }
 
     @Test

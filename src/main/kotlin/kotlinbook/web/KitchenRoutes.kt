@@ -295,7 +295,9 @@ private fun shoppingListJson(
     mapOf(
         "id" to list.id,
         "current" to list.current,
-        "entries" to list.entries.map(::shoppingEntryJson)
+        "entries" to list.entries.map(::shoppingEntryJson),
+        "createdAt" to list.createdAt?.toInstant()?.toString(),
+        "completedAt" to list.completedAt?.toInstant()?.toString()
     )
 
 private fun shoppingEntryJson(

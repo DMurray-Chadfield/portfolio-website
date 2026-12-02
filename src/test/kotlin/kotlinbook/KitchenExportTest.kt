@@ -28,6 +28,7 @@ import kotlinbook.util.testDataSource
 import kotliquery.queryOf
 import kotliquery.sessionOf
 import java.time.LocalDate
+import java.time.ZonedDateTime
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -181,6 +182,21 @@ class KitchenExportTest {
                     "Zucchini,Produce,false,false\r\n",
             shoppingListCsv(list)
         )
+    }
+
+    @Test
+    fun markdownUsesListCreationDateInsteadOfExportDate() {
+        val list = shoppingList(
+            entry(1, "Milk", "Dairy"),
+            createdAt = ZonedDateTime.parse("2026-11-20T23:30:00Z"),
+            completedAt = ZonedDateTime.parse("2026-11-21T08:00:00Z")
+        )
+
+        val first = shoppingListMarkdown(list, LocalDate.of(2026, 12, 2))
+        val second = shoppingListMarkdown(list, LocalDate.of(2027, 1, 15))
+
+        assertTrue(first.startsWith("# Shopping List - 2026-11-20\n"))
+        assertEquals(first, second)
     }
 
     @Test
@@ -434,9 +450,15 @@ private fun entry(
         bought = bought
     )
 
-private fun shoppingList(vararg entries: KitchenShoppingEntry): KitchenShoppingList =
+private fun shoppingList(
+    vararg entries: KitchenShoppingEntry,
+    createdAt: ZonedDateTime? = null,
+    completedAt: ZonedDateTime? = null
+): KitchenShoppingList =
     KitchenShoppingList(
         id = 7,
         current = true,
-        entries = entries.toList()
+        entries = entries.toList(),
+        createdAt = createdAt,
+        completedAt = completedAt
     )
