@@ -151,16 +151,16 @@ fun updateStockItem(
     ) ?: return KitchenError.NotFound("Stock item not found").left()
 
     val entries = getCurrentKitchenShoppingList(tx)?.entries.orEmpty()
-    val oldAndNewNameEntries = entries.filter {
-        it.stockItemId == updated.id ||
-                it.nameKey == existing.nameKey ||
-                it.nameKey == updated.nameKey
-    }
+    val wentInStock = existing.lowOrOut && !updated.lowOrOut
 
-    if (!updated.lowOrOut) {
-        oldAndNewNameEntries.forEach {
-            deleteKitchenShoppingEntry(tx, it.id)
-        }
+    if (wentInStock) {
+        entries
+            .filter {
+                it.stockItemId == updated.id ||
+                        it.nameKey == existing.nameKey ||
+                        it.nameKey == updated.nameKey
+            }
+            .forEach { deleteKitchenShoppingEntry(tx, it.id) }
     } else {
         entries
             .filter { it.stockItemId == updated.id }

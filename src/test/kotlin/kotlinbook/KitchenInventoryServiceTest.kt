@@ -433,6 +433,82 @@ class KitchenInventoryServiceTest {
     }
 
     @Test
+    fun editingInStockStockLeavesSameNameCurrentEntryUntouched() = testTx { tx ->
+        val item = createStockItem(
+            tx,
+            1,
+            KitchenStockInput(
+                name = "Milk",
+                category = "Dairy",
+                essential = false,
+                lowOrOut = false
+            )
+        ).rightOrFail()
+        val listId = getCurrentKitchenShoppingList(tx)!!.id
+        val manual = createKitchenShoppingEntry(
+            dbSess = tx,
+            actorId = 1,
+            listId = listId,
+            stockItemId = null,
+            name = "Milk",
+            nameKey = "milk",
+            category = "Other",
+            essential = false,
+            source = ShoppingEntrySource.MANUAL
+        )
+
+        updateStockItem(
+            tx,
+            1,
+            item.id,
+            KitchenStockInput(category = "Chilled")
+        ).rightOrFail()
+
+        val entry = getKitchenShoppingEntry(tx, manual.id)
+        assertNotNull(entry)
+        assertEquals("Other", entry.category)
+        assertFalse(entry.essential)
+        assertNull(entry.stockItemId)
+        assertEquals("Chilled", getKitchenStockItem(tx, item.id)!!.category)
+    }
+
+    @Test
+    fun lowOrOutToInStockRemovesSameNameCurrentEntry() = testTx { tx ->
+        val item = createStockItem(
+            tx,
+            1,
+            KitchenStockInput(
+                name = "Biscuits",
+                category = "Snacks",
+                essential = false,
+                lowOrOut = true
+            )
+        ).rightOrFail()
+        val listId = getCurrentKitchenShoppingList(tx)!!.id
+        val manual = createKitchenShoppingEntry(
+            dbSess = tx,
+            actorId = 1,
+            listId = listId,
+            stockItemId = null,
+            name = "Biscuits",
+            nameKey = "biscuits",
+            category = "Snacks",
+            essential = false,
+            source = ShoppingEntrySource.MANUAL
+        )
+
+        updateStockItem(
+            tx,
+            1,
+            item.id,
+            KitchenStockInput(lowOrOut = false)
+        ).rightOrFail()
+
+        assertNull(getKitchenShoppingEntry(tx, manual.id))
+        assertNull(currentEntry(tx, "biscuits"))
+    }
+
+    @Test
     fun deletingStockRemovesEveryCurrentEntryIncludingTickedEssentials() =
         testTx { tx ->
             val essential = createStockItem(
