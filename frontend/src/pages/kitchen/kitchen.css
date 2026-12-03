@@ -213,6 +213,44 @@
   flex-shrink: 0;
 }
 
+.stock-low-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: white;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stock-low-toggle input {
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.stock-row-low-essential .stock-low-toggle {
+  border-color: color-mix(in srgb, var(--error) 50%, var(--line));
+  color: var(--error);
+}
+
+.stock-row-low-essential .stock-low-toggle input {
+  accent-color: var(--error);
+}
+
+.stock-row-low-optional .stock-low-toggle {
+  border-color: color-mix(in srgb, var(--muted) 40%, var(--line));
+  color: var(--muted);
+}
+
+.stock-row-low-optional .stock-low-toggle input {
+  accent-color: var(--muted);
+}
+
 .stock-action {
   border: 1px solid var(--line);
   border-radius: 0.55rem;
@@ -264,10 +302,40 @@
   box-shadow: 0 14px 28px color-mix(in srgb, var(--text) 10%, transparent);
 }
 
+.stock-form-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.4rem;
+}
+
 .stock-form-title {
-  margin: 0 0 0.4rem;
+  margin: 0;
   font-family: "Fraunces", "Georgia", serif;
   font-size: 1.2rem;
+}
+
+.stock-back {
+  border: 0;
+  background: none;
+  padding: 0.2rem 0;
+  color: var(--primary-dark);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.stock-back:hover {
+  color: var(--primary);
+}
+
+.stock-back:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .stock-field-label {

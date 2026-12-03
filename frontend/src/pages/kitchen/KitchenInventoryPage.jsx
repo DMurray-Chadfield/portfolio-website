@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useKitchen } from "../../context/KitchenContext"
 import StockItemForm from "./StockItemForm"
 
@@ -39,7 +39,10 @@ function KitchenInventoryPage() {
   const [confirmingId, setConfirmingId] = useState(null)
   const [formVersion, setFormVersion] = useState(0)
   const [saving, setSaving] = useState(false)
+  const [togglingIds, setTogglingIds] = useState([])
   const [pageError, setPageError] = useState(null)
+  const formRef = useRef(null)
+  const togglingIdsRef = useRef(new Set())
 
   const needle = query.trim().toLocaleLowerCase()
   const visibleInventory = inventory.filter(
@@ -76,6 +79,49 @@ function KitchenInventoryPage() {
     } finally {
       setSaving(false)
     }
+  }
+
+  async function toggleLow(item) {
+    if (togglingIdsRef.current.has(item.id)) {
+      return
+    }
+
+    togglingIdsRef.current.add(item.id)
+    setPageError(null)
+    setTogglingIds((ids) => [...ids, item.id])
+
+    try {
+      await saveStockItem({
+        id: item.id,
+        name: item.name,
+        category: item.category ?? "",
+        essential: item.essential,
+        lowOrOut: !item.lowOrOut
+      })
+    } catch (toggleError) {
+      setPageError(
+        toggleError instanceof Error
+          ? toggleError.message
+          : "Could not update the stock item"
+      )
+    } finally {
+      togglingIdsRef.current.delete(item.id)
+      setTogglingIds((ids) => ids.filter((id) => id !== item.id))
+    }
+  }
+
+  function startEditing(item) {
+    setEditingItem(item)
+    setConfirmingId(null)
+    formRef.current?.scrollIntoView?.({
+      behavior: "smooth",
+      block: "start"
+    })
+  }
+
+  function backToAdd() {
+    setEditingItem(null)
+    setFormVersion((version) => version + 1)
   }
 
   async function handleDelete(item) {
@@ -185,14 +231,21 @@ function KitchenInventoryPage() {
                         </span>
                       </div>
                       <div className="stock-row-actions">
+                        <label className="stock-low-toggle">
+                          <input
+                            type="checkbox"
+                            checked={item.lowOrOut}
+                            aria-label={`Mark ${item.name} as low or out`}
+                            disabled={togglingIds.includes(item.id)}
+                            onChange={() => toggleLow(item)}
+                          />
+                          <span>Low</span>
+                        </label>
                         <button
                           className="stock-action"
                           type="button"
                           aria-label={`Edit ${item.name}`}
-                          onClick={() => {
-                            setEditingItem(item)
-                            setConfirmingId(null)
-                          }}
+                          onClick={() => startEditing(item)}
                         >
                           Edit
                         </button>
@@ -241,10 +294,11 @@ function KitchenInventoryPage() {
 
         <StockItemForm
           key={`${editingItem?.id ?? "new"}-${formVersion}`}
+          formRef={formRef}
           item={editingItem}
           categories={categories}
           onSubmit={handleSubmit}
-          onCancel={() => setEditingItem(null)}
+          onBackToAdd={backToAdd}
           saving={saving}
         />
       </div>

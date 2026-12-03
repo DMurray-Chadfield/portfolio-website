@@ -224,6 +224,115 @@ describe("KitchenInventoryPage", () => {
     )
   })
 
+  it("toggles low or out from the inventory row with the full stock payload", async () => {
+    const { saveStockItem } = renderPage()
+    const toggle = screen.getByRole("checkbox", {
+      name: "Mark Rice as low or out"
+    })
+
+    expect(toggle).not.toBeChecked()
+    fireEvent.click(toggle)
+
+    await waitFor(() =>
+      expect(saveStockItem).toHaveBeenCalledWith({
+        id: rice.id,
+        name: "Rice",
+        category: "Pantry",
+        essential: true,
+        lowOrOut: true
+      })
+    )
+  })
+
+  it("guards a row toggle against double submission", async () => {
+    const { saveStockItem } = renderPage()
+    let resolveSave
+    saveStockItem.mockReturnValue(
+      new Promise((resolve) => {
+        resolveSave = resolve
+      })
+    )
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Mark Rice as low or out" })
+    )
+
+    const toggle = screen.getByRole("checkbox", {
+      name: "Mark Rice as low or out"
+    })
+    expect(toggle).toBeDisabled()
+
+    fireEvent.click(toggle)
+    expect(saveStockItem).toHaveBeenCalledTimes(1)
+
+    resolveSave({})
+    await waitFor(() => expect(toggle).not.toBeDisabled())
+  })
+
+  it("keeps the list visible and reports row toggle errors", async () => {
+    const { saveStockItem } = renderPage()
+    saveStockItem.mockRejectedValueOnce(new Error("Could not update stock"))
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Mark Rice as low or out" })
+    )
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not update stock"
+    )
+    expect(screen.getByText("Rice")).toBeInTheDocument()
+  })
+
+  it("returns from edit to an empty add form", () => {
+    renderPage()
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Milk" }))
+
+    const editForm = screen
+      .getByRole("heading", { name: "Edit stock item" })
+      .closest("form")
+    fireEvent.change(within(editForm).getByLabelText("Name"), {
+      target: { value: "Changed milk" }
+    })
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Back to add item" })
+    )
+
+    const addForm = screen
+      .getByRole("heading", { name: "Add stock item" })
+      .closest("form")
+    expect(within(addForm).getByLabelText("Name")).toHaveValue("")
+    expect(within(addForm).getByLabelText("Category")).toHaveValue("")
+    expect(within(addForm).getByLabelText("Essential")).not.toBeChecked()
+    expect(within(addForm).getByLabelText("Low or out")).not.toBeChecked()
+    expect(
+      screen.queryByRole("button", { name: "Back to add item" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("scrolls the form into view when editing starts", () => {
+    const scrollIntoView = vi.fn()
+    const original = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+
+    try {
+      renderPage()
+      fireEvent.click(screen.getByRole("button", { name: "Edit Milk" }))
+
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        behavior: "smooth",
+        block: "start"
+      })
+    } finally {
+      if (original) {
+        HTMLElement.prototype.scrollIntoView = original
+      } else {
+        delete HTMLElement.prototype.scrollIntoView
+      }
+    }
+  })
+
   it("shows an empty inventory message", () => {
     renderPage({ inventory: [] })
 
