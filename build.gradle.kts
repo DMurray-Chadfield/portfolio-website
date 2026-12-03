@@ -17,6 +17,7 @@ repositories {
 
 dependencies {
     testImplementation(kotlin("test"))
+    testImplementation("io.ktor:ktor-server-test-host:2.1.2")
     implementation("io.ktor:ktor-server-core:2.1.2")
     implementation("io.ktor:ktor-server-netty:2.1.2")
     implementation("ch.qos.logback:logback-classic:1.4.4")

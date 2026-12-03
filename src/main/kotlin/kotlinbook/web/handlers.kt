@@ -37,6 +37,7 @@ fun webResponse(
             is TextWebResponse -> {
                 call.respondText(
                     text = resp.body,
+                    contentType = resp.contentType,
                     status = statusCode
                 )
             }

@@ -2,11 +2,18 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom"
 import Navbar from "./components/Navbar"
 import ProtectedRoute from "./components/ProtectedRoute"
 import { GurpsCharacterProvider } from "./context/GurpsCharacterContext"
+import { KitchenProvider } from "./context/KitchenContext"
 import LandingPage from "./pages/LandingPage"
 import LoginPage from "./pages/LoginPage"
 import ProfilePage from "./pages/ProfilePage"
 import RoyalTreePage from "./pages/royalTree/RoyalTreePage"
 import GurpsCreatorPage from "./pages/gurps/GurpsCreatorPage"
+import KitchenLayout from "./pages/kitchen/KitchenLayout"
+import KitchenInventoryPage from "./pages/kitchen/KitchenInventoryPage"
+import ShoppingListPage from "./pages/kitchen/ShoppingListPage"
+import ShoppingHistoryPage from "./pages/kitchen/ShoppingHistoryPage"
+import ShoppingListDetailPage from "./pages/kitchen/ShoppingListDetailPage"
+import KitchenPrintPage from "./pages/kitchen/KitchenPrintPage"
 
 function App() {
   const { pathname } = useLocation()
@@ -36,6 +43,23 @@ function App() {
             }
           />
           <Route path="/family-tree" element={<RoyalTreePage />} />
+          <Route
+            path="/kitchen"
+            element={
+              <ProtectedRoute requireKitchen={true}>
+                <KitchenProvider>
+                  <KitchenLayout />
+                </KitchenProvider>
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<Navigate to="inventory" replace />} />
+            <Route path="inventory" element={<KitchenInventoryPage />} />
+            <Route path="shopping" element={<ShoppingListPage />} />
+            <Route path="history" element={<ShoppingHistoryPage />} />
+            <Route path="history/:listId" element={<ShoppingListDetailPage />} />
+            <Route path="print/:listId" element={<KitchenPrintPage />} />
+          </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

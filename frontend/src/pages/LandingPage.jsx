@@ -42,6 +42,18 @@ function LandingPage() {
 
       <div className="tools-section">
         <h2 className="tools-title">Tools</h2>
+        {user?.canAccessKitchen === true && (
+          <Link to="/kitchen/inventory" className="tool-card">
+            <div className="tool-card-copy">
+              <h3>Kitchen</h3>
+              <p>
+                Keep shared stock and the current shopping list in sync, with
+                category grouping, automatic essentials, and printable exports.
+              </p>
+            </div>
+            <span className="tool-card-link">Open tool</span>
+          </Link>
+        )}
         <Link to="/gurps" className="tool-card">
           <div className="tool-card-copy">
             <h3>GURPS Character Creator</h3>

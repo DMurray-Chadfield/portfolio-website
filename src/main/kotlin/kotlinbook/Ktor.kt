@@ -32,7 +32,9 @@ import io.ktor.util.hex
 import kotlinbook.db.getUser
 import kotlinbook.db.mapFromRow
 import kotlinbook.domain.User
+import kotlinbook.web.canAccessKitchen
 import kotlinbook.web.html.AppLayout
+import kotlinbook.web.kitchenRoutes
 import kotlinbook.web.response.HtmlWebResponse
 import kotlinbook.web.response.JsonWebResponse
 import kotlinbook.web.response.TextWebResponse
@@ -252,7 +254,9 @@ fun Application.createKtorApplication(webappConfig: WebappConfig, dataSource: Da
                             "success" to true,
                             "user" to mapOf(
                                 "email" to user.email,
-                                "name" to user.name
+                                "name" to user.name,
+                                "canAccessKitchen" to
+                                        webappConfig.canAccessKitchen(user.email)
                             )
                         )
                     )
@@ -264,6 +268,8 @@ fun Application.createKtorApplication(webappConfig: WebappConfig, dataSource: Da
             call.sessions.clear<UserSession>()
             JsonWebResponse(mapOf("success" to true))
         })
+
+        kitchenRoutes(webappConfig, dataSource)
 
         singlePageApplication {
             if (webappConfig.useFileSystemAssets) {
