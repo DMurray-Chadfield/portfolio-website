@@ -73,3 +73,45 @@ fun deleteExpiredEmailVerificationTokens(
             now
         )
     )
+
+fun findEmailVerificationTokenByHash(
+    dbSess: Session,
+    tokenHash: String
+): EmailVerificationToken? =
+    dbSess
+        .single(
+            queryOf(
+                "SELECT * FROM email_verification_token_t WHERE token_hash = ? FOR UPDATE",
+                tokenHash
+            ),
+            ::mapFromRow
+        )
+        ?.let(EmailVerificationToken::fromRow)
+
+fun deleteEmailVerificationTokensForUser(
+    dbSess: Session,
+    userId: Long
+): Int =
+    dbSess.update(
+        queryOf(
+            "DELETE FROM email_verification_token_t WHERE user_id = ?",
+            userId
+        )
+    )
+
+fun markUserEmailVerified(
+    dbSess: Session,
+    userId: Long,
+    verifiedAt: ZonedDateTime
+): Int =
+    dbSess.update(
+        queryOf(
+            """
+                UPDATE user_t
+                SET email_verified_at = ?
+                WHERE id = ? AND email_verified_at IS NULL
+            """,
+            verifiedAt,
+            userId
+        )
+    )

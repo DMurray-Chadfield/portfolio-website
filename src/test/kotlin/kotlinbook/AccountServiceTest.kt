@@ -3,10 +3,12 @@ package kotlinbook
 import kotlinbook.account.AccountService
 import kotlinbook.account.hashVerificationToken
 import kotlinbook.db.findUserByEmail
+import kotlinbook.db.insertEmailVerificationToken
 import kotlinbook.db.mapFromRow
 import kotlinbook.domain.EmailVerificationToken
 import kotlinbook.domain.SignupInput
 import kotlinbook.domain.SignupResult
+import kotlinbook.domain.VerifyEmailResult
 import kotlinbook.util.FakeEmailSender
 import kotlinbook.util.testAppConfig
 import kotlinbook.util.testDataSource
@@ -389,6 +391,311 @@ class AccountServiceTest {
         assertEquals(email, emailSender.messages.single().to)
     }
 
+    @Test
+    fun validTokenMarksUserVerifiedAtInjectedTime() {
+        val service = accountService()
+        val email = uniqueEmail("verify-valid")
+
+        assertEquals(SignupResult.Accepted, signup(service, email, "correct horse battery"))
+        val rawToken = emailSender.rawTokens().single()
+
+        clock.advanceBy(Duration.ofSeconds(5))
+        assertEquals(VerifyEmailResult.Verified, verify(service, rawToken))
+
+        val user = assertNotNull(findUser(email))
+        assertEquals(FixedInstant.plusSeconds(5), user.emailVerifiedAt?.toInstant())
+        assertEquals(1, emailSender.messages.size)
+    }
+
+    @Test
+    fun verificationRejectsMalformedUnknownAndBlankTokens() {
+        val service = accountService()
+        val email = uniqueEmail("verify-malformed")
+
+        assertEquals(SignupResult.Accepted, signup(service, email, "correct horse battery"))
+        val rawToken = emailSender.rawTokens().single()
+
+        val invalidTokens = listOf(
+            "",
+            "   ",
+            "  $rawToken  ",
+            rawToken.uppercase(),
+            rawToken.dropLast(1),
+            rawToken + "a",
+            "z".repeat(64),
+            "0".repeat(64),
+            "f".repeat(64)
+        )
+        invalidTokens.forEach { invalid ->
+            assertEquals(
+                VerifyEmailResult.InvalidOrExpired,
+                verify(service, invalid),
+                "token '$invalid' must be rejected"
+            )
+        }
+
+        val user = assertNotNull(findUser(email))
+        assertNull(user.emailVerifiedAt)
+        assertEquals(
+            hashVerificationToken(rawToken),
+            tokenRows(assertNotNull(user.id)).single().tokenHash
+        )
+        assertEquals(1, emailSender.messages.size)
+    }
+
+    @Test
+    fun verificationRejectsExpiryBoundary() {
+        val service = accountService()
+        val boundaryEmail = uniqueEmail("expiry-equal")
+        assertEquals(
+            SignupResult.Accepted,
+            signup(service, boundaryEmail, "correct horse battery")
+        )
+        val boundaryToken = emailSender.rawTokens().single()
+
+        clock.advanceBy(Duration.ofHours(24))
+        assertEquals(VerifyEmailResult.InvalidOrExpired, verify(service, boundaryToken))
+
+        val pastEmail = uniqueEmail("expiry-past")
+        assertEquals(SignupResult.Accepted, signup(service, pastEmail, "correct horse battery"))
+        val pastToken = emailSender.rawTokens().last()
+
+        clock.advanceBy(Duration.ofHours(24).plusSeconds(1))
+        assertEquals(VerifyEmailResult.InvalidOrExpired, verify(service, pastToken))
+
+        assertNull(assertNotNull(findUser(boundaryEmail)).emailVerifiedAt)
+        assertNull(assertNotNull(findUser(pastEmail)).emailVerifiedAt)
+    }
+
+    @Test
+    fun verificationDeletesAllUserTokens() {
+        val service = accountService()
+        val email = uniqueEmail("verify-delete")
+        assertEquals(SignupResult.Accepted, signup(service, email, "correct horse battery"))
+        val userId = assertNotNull(assertNotNull(findUser(email)).id)
+        val rawFirst = emailSender.rawTokens().single()
+
+        clock.advanceBy(Duration.ofSeconds(60))
+        resend(service, email)
+        val rawSecond = emailSender.rawTokens().last()
+        val now = ZonedDateTime.now(clock)
+        insertTokenRow(
+            userId,
+            "expired-seed-$email",
+            createdAt = now.minusHours(2),
+            expiresAt = now.minusHours(1)
+        )
+        assertEquals(3, tokenRows(userId).size)
+
+        assertEquals(VerifyEmailResult.Verified, verify(service, rawSecond))
+
+        assertTrue(tokenRows(userId).isEmpty())
+        assertEquals(
+            FixedInstant.plusSeconds(60),
+            assertNotNull(findUser(email)).emailVerifiedAt?.toInstant()
+        )
+    }
+
+    @Test
+    fun reusedTokenReturnsInvalidOrExpired() {
+        val service = accountService()
+        val email = uniqueEmail("verify-reuse")
+        assertEquals(SignupResult.Accepted, signup(service, email, "correct horse battery"))
+        val rawToken = emailSender.rawTokens().single()
+
+        assertEquals(VerifyEmailResult.Verified, verify(service, rawToken))
+        clock.advanceBy(Duration.ofSeconds(30))
+        assertEquals(VerifyEmailResult.InvalidOrExpired, verify(service, rawToken))
+
+        val user = assertNotNull(findUser(email))
+        assertEquals(FixedInstant, user.emailVerifiedAt?.toInstant())
+        assertTrue(tokenRows(assertNotNull(user.id)).isEmpty())
+    }
+
+    @Test
+    fun concurrentVerificationSucceedsOnce() {
+        val service = accountService()
+        repeat(4) { round ->
+            val email = uniqueEmail("verify-race-$round")
+            assertEquals(SignupResult.Accepted, signup(service, email, "correct horse battery"))
+            val rawToken = emailSender.rawTokens().last()
+            val barrier = CyclicBarrier(2)
+
+            val results = runBlocking {
+                listOf(
+                    async(Dispatchers.IO) {
+                        barrier.await(10, TimeUnit.SECONDS)
+                        service.verifyEmail(rawToken)
+                    },
+                    async(Dispatchers.IO) {
+                        barrier.await(10, TimeUnit.SECONDS)
+                        service.verifyEmail(rawToken)
+                    }
+                ).awaitAll()
+            }
+
+            assertEquals(1, results.count { it == VerifyEmailResult.Verified }, "round $round")
+            assertEquals(
+                1,
+                results.count { it == VerifyEmailResult.InvalidOrExpired },
+                "round $round"
+            )
+            assertEquals(
+                FixedInstant,
+                assertNotNull(findUser(email)).emailVerifiedAt?.toInstant(),
+                "round $round"
+            )
+        }
+    }
+
+    @Test
+    fun verificationRemovesExpiredTokenRows() {
+        val service = accountService()
+        val emailA = uniqueEmail("sweep-first")
+        val emailB = uniqueEmail("sweep-second")
+        assertEquals(SignupResult.Accepted, signup(service, emailA, "correct horse battery"))
+        val rawFirst = emailSender.rawTokens().single()
+        assertEquals(SignupResult.Accepted, signup(service, emailB, "correct horse battery"))
+        val userIdA = assertNotNull(assertNotNull(findUser(emailA)).id)
+        val userIdB = assertNotNull(assertNotNull(findUser(emailB)).id)
+
+        clock.advanceBy(Duration.ofHours(24).plusSeconds(1))
+        assertEquals(VerifyEmailResult.InvalidOrExpired, verify(service, rawFirst))
+
+        assertTrue(tokenRows(userIdA).isEmpty())
+        assertTrue(tokenRows(userIdB).isEmpty())
+    }
+
+    @Test
+    fun resendMissingAndVerifiedAddressesSendsNoVerificationToken() {
+        val service = accountService()
+        val missing = uniqueEmail("resend-missing")
+
+        resend(service, missing)
+
+        assertEquals(0, emailSender.messages.size)
+        assertNull(findUser(missing))
+
+        val verifiedEmail = uniqueEmail("resend-verified")
+        seedUser(
+            email = verifiedEmail,
+            name = "Verified Owner",
+            password = "correct horse battery",
+            emailVerifiedAt = ZonedDateTime.parse("2026-01-02T03:04:05Z"),
+            tosVersion = "2026-01-01",
+            tosAcceptedAt = ZonedDateTime.parse("2026-01-02T03:04:06Z")
+        )
+
+        resend(service, verifiedEmail)
+
+        val message = emailSender.messages.single()
+        assertEquals(verifiedEmail, message.to)
+        assertEquals("Account already registered", message.subject)
+        assertTrue(message.text.contains("${testAppConfig.publicBaseUrl}/login"))
+        assertTrue(emailSender.rawTokens().isEmpty())
+        assertTrue(
+            tokenRows(assertNotNull(assertNotNull(findUser(verifiedEmail)).id)).isEmpty()
+        )
+    }
+
+    @Test
+    fun resendWithinSixtySecondsSendsNothing() {
+        val service = accountService()
+        val email = uniqueEmail("resend-cooldown")
+        assertEquals(SignupResult.Accepted, signup(service, email, "correct horse battery"))
+        val userId = assertNotNull(assertNotNull(findUser(email)).id)
+        val rawFirst = emailSender.rawTokens().single()
+
+        resend(service, email)
+        clock.advanceBy(Duration.ofSeconds(59))
+        resend(service, email)
+
+        assertEquals(1, emailSender.messages.size)
+        assertEquals(hashVerificationToken(rawFirst), tokenRows(userId).single().tokenHash)
+        assertNull(assertNotNull(findUser(email)).emailVerifiedAt)
+    }
+
+    @Test
+    fun resendAfterCooldownCreatesAdditionalTokenWithoutInvalidatingEarlierLink() {
+        val service = accountService()
+        val email = uniqueEmail("resend-earlier")
+        assertEquals(SignupResult.Accepted, signup(service, email, "correct horse battery"))
+        val userId = assertNotNull(assertNotNull(findUser(email)).id)
+        val rawFirst = emailSender.rawTokens().single()
+        val firstRow = tokenRows(userId).single()
+
+        clock.advanceBy(Duration.ofSeconds(60))
+        resend(service, email)
+        val rawSecond = emailSender.rawTokens().last()
+        assertNotEquals(rawFirst, rawSecond)
+
+        val rows = tokenRows(userId)
+        assertEquals(2, rows.size)
+        val earlier = rows.single { it.id == firstRow.id }
+        assertEquals(firstRow.tokenHash, earlier.tokenHash)
+        assertEquals(firstRow.createdAt.toInstant(), earlier.createdAt.toInstant())
+        assertEquals(firstRow.expiresAt.toInstant(), earlier.expiresAt.toInstant())
+        assertEquals(
+            hashVerificationToken(rawSecond),
+            rows.single { it.id != firstRow.id }.tokenHash
+        )
+        assertEquals(2, emailSender.messages.size)
+
+        assertEquals(VerifyEmailResult.Verified, verify(service, rawFirst))
+        assertEquals(
+            FixedInstant.plusSeconds(60),
+            assertNotNull(findUser(email)).emailVerifiedAt?.toInstant()
+        )
+        assertEquals(VerifyEmailResult.InvalidOrExpired, verify(service, rawSecond))
+    }
+
+    @Test
+    fun resendNormalizesEmail() {
+        val service = accountService()
+        val email = uniqueEmail("resend-normalize")
+        seedUser(
+            email = email,
+            name = "Normalize",
+            password = "correct horse battery",
+            emailVerifiedAt = null,
+            tosVersion = "2026-12-03",
+            tosAcceptedAt = FixedInstant.atZone(ZoneOffset.UTC)
+        )
+
+        resend(service, "  ${email.uppercase()}  ")
+
+        val message = emailSender.messages.single()
+        assertEquals(email, message.to)
+        assertEquals("Verify your account", message.subject)
+        val rawToken = emailSender.rawTokens().single()
+        assertTrue(Regex("[0-9a-f]{64}").matches(rawToken))
+        assertEquals(
+            hashVerificationToken(rawToken),
+            tokenRows(assertNotNull(assertNotNull(findUser(email)).id)).single().tokenHash
+        )
+
+        resend(service, "  missing-${UUID.randomUUID()}@SIGNUP.TEST ")
+        assertEquals(1, emailSender.messages.size)
+    }
+
+    @Test
+    fun resendDeliveryFailureDoesNotInvalidateEarlierToken() {
+        val service = accountService()
+        val email = uniqueEmail("resend-delivery")
+        assertEquals(SignupResult.Accepted, signup(service, email, "correct horse battery"))
+        val userId = assertNotNull(assertNotNull(findUser(email)).id)
+        val rawFirst = emailSender.rawTokens().single()
+
+        clock.advanceBy(Duration.ofSeconds(60))
+        emailSender.failure = RuntimeException("smtp exploded")
+        resend(service, email)
+
+        assertEquals(2, tokenRows(userId).size)
+        emailSender.failure = null
+        assertEquals(VerifyEmailResult.Verified, verify(service, rawFirst))
+        assertTrue(tokenRows(userId).isEmpty())
+    }
+
     private fun accountService(
         tokenGenerator: () -> String = { getRandomBytesHex(32) }
     ) = AccountService(
@@ -417,6 +724,30 @@ class AccountServiceTest {
                     name = name,
                     tosAccepted = tosAccepted
                 )
+            )
+        }
+    }
+
+    private fun verify(service: AccountService, rawToken: String): VerifyEmailResult =
+        runBlocking { service.verifyEmail(rawToken) }
+
+    private fun resend(service: AccountService, email: String) {
+        runBlocking { service.resendVerification(email) }
+    }
+
+    private fun insertTokenRow(
+        userId: Long,
+        rawToken: String,
+        createdAt: ZonedDateTime,
+        expiresAt: ZonedDateTime
+    ) {
+        sessionOf(testDataSource, returnGeneratedKey = true).use { dbSess ->
+            insertEmailVerificationToken(
+                dbSess,
+                userId = userId,
+                tokenHash = hashVerificationToken(rawToken),
+                createdAt = createdAt,
+                expiresAt = expiresAt
             )
         }
     }

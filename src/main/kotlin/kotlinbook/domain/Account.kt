@@ -17,6 +17,11 @@ sealed class SignupResult {
     data class Invalid(val error: String) : SignupResult()
 }
 
+sealed class VerifyEmailResult {
+    object Verified : VerifyEmailResult()
+    object InvalidOrExpired : VerifyEmailResult()
+}
+
 data class EmailVerificationToken(
     val id: Long,
     val userId: Long,

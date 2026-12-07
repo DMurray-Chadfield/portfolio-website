@@ -2,13 +2,17 @@ package kotlinbook.account
 
 import kotlinbook.WebappConfig
 import kotlinbook.createUser
+import kotlinbook.db.deleteEmailVerificationTokensForUser
 import kotlinbook.db.deleteExpiredEmailVerificationTokens
+import kotlinbook.db.findEmailVerificationTokenByHash
 import kotlinbook.db.findUserByEmail
 import kotlinbook.db.insertEmailVerificationToken
 import kotlinbook.db.latestEmailVerificationTokenCreatedAt
+import kotlinbook.db.markUserEmailVerified
 import kotlinbook.domain.SignupInput
 import kotlinbook.domain.SignupResult
 import kotlinbook.domain.User
+import kotlinbook.domain.VerifyEmailResult
 import kotlinbook.getRandomBytesHex
 import kotlinbook.web.validation.validateEmail
 import kotlinbook.web.validation.validateName
@@ -61,6 +65,42 @@ class AccountService(
         }
 
         return SignupResult.Accepted
+    }
+
+    suspend fun verifyEmail(rawToken: String): VerifyEmailResult {
+        if (!VerificationTokenRegex.matches(rawToken)) {
+            return VerifyEmailResult.InvalidOrExpired
+        }
+        val tokenHash = hashVerificationToken(rawToken)
+        val now = ZonedDateTime.now(clock)
+        return withContext(Dispatchers.IO) {
+            sessionOf(dataSource).use { dbSess ->
+                dbSess.transaction { tx ->
+                    val token = findEmailVerificationTokenByHash(tx, tokenHash)
+                        ?: return@transaction VerifyEmailResult.InvalidOrExpired
+                    if (!token.expiresAt.isAfter(now)) {
+                        deleteExpiredEmailVerificationTokens(tx, now)
+                        return@transaction VerifyEmailResult.InvalidOrExpired
+                    }
+                    val marked = markUserEmailVerified(tx, token.userId, now)
+                    deleteEmailVerificationTokensForUser(tx, token.userId)
+                    if (marked == 1) {
+                        VerifyEmailResult.Verified
+                    } else {
+                        VerifyEmailResult.InvalidOrExpired
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun resendVerification(email: String) {
+        val user = withContext(Dispatchers.IO) {
+            sessionOf(dataSource).use { dbSess ->
+                findUserByEmail(dbSess, email)
+            }
+        } ?: return
+        deliverAccountEmail(user)
     }
 
     internal suspend fun deliverVerification(
@@ -130,7 +170,7 @@ class AccountService(
         }
     }
 
-    private suspend fun deliverAccountEmail(user: User) {
+    internal suspend fun deliverAccountEmail(user: User) {
         if (user.emailVerifiedAt != null) {
             sendAccountExistsEmail(user.email)
         } else {
@@ -210,6 +250,8 @@ class AccountService(
 
     private companion object {
         private val log = LoggerFactory.getLogger(AccountService::class.java)
+
+        private val VerificationTokenRegex = Regex("[0-9a-f]{64}")
 
         private fun isUniqueConstraintViolation(t: Throwable): Boolean =
             generateSequence(t) { it.cause }
