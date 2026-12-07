@@ -189,7 +189,7 @@ fun Application.createKtorApplication(webappConfig: WebappConfig, dataSource: Da
                     statusCode = 400
                 )
             }
-            val email = input.email?.trim()
+            val email = input.email?.let(::normalizeAccountEmail)
             val password = input.password
 
             if (email.isNullOrBlank() || password.isNullOrBlank()) {
@@ -201,28 +201,39 @@ fun Application.createKtorApplication(webappConfig: WebappConfig, dataSource: Da
                     statusCode = 400
                 )
             } else {
-                val userId = authenticateUser(
+                when (val result = authenticateUser(
                     dbSess,
                     email,
                     password
-                )
-
-                if (userId == null) {
-                    JsonWebResponse(
-                        mapOf(
-                            "success" to false,
-                            "error" to "Invalid credentials"
-                        ),
-                        statusCode = 401
-                    )
-                } else {
-                    call.sessions.set(UserSession(userId = userId))
-                    JsonWebResponse(
-                        mapOf(
-                            "success" to true,
-                            "userId" to userId
+                )) {
+                    is AuthenticationResult.Success -> {
+                        call.sessions.set(
+                            UserSession(userId = result.userId)
                         )
-                    )
+                        JsonWebResponse(
+                            mapOf(
+                                "success" to true,
+                                "userId" to result.userId
+                            )
+                        )
+                    }
+                    AuthenticationResult.EmailNotVerified ->
+                        JsonWebResponse(
+                            mapOf(
+                                "success" to false,
+                                "error" to "Email is not verified",
+                                "code" to "EMAIL_NOT_VERIFIED"
+                            ),
+                            statusCode = 403
+                        )
+                    AuthenticationResult.InvalidCredentials ->
+                        JsonWebResponse(
+                            mapOf(
+                                "success" to false,
+                                "error" to "Invalid credentials"
+                            ),
+                            statusCode = 401
+                        )
                 }
             }
         })
@@ -239,7 +250,7 @@ fun Application.createKtorApplication(webappConfig: WebappConfig, dataSource: Da
                 )
             } else {
                 val user = getUser(dbSess, userSession.userId)
-                if (user == null) {
+                if (user == null || user.emailVerifiedAt == null) {
                     call.sessions.clear<UserSession>()
                     JsonWebResponse(
                         mapOf(
@@ -318,16 +329,18 @@ fun Application.setUpKtorCookieSecurity(
         post("/login") {
             sessionOf(dataSource).use { dbSess ->
                 val params = call.receiveParameters()
-                val userId = authenticateUser(
+                val result = authenticateUser(
                     dbSess,
                     params["username"]!!,
                     params["password"]!!
                 )
 
-                if (userId == null) {
+                if (result !is AuthenticationResult.Success) {
                     call.respondRedirect("/legacy-login")
                 } else {
-                    call.sessions.set(UserSession(userId = userId))
+                    call.sessions.set(
+                        UserSession(userId = result.userId)
+                    )
                     call.respondRedirect("/secret")
                 }
             }

@@ -4,10 +4,13 @@ package kotlinbook
 import kotlinbook.db.getUser
 import kotlinbook.db.listUsers
 import kotlinbook.db.mapFromRow
+import kotlinbook.domain.User
 import kotlinbook.util.testDataSource
 import kotlinbook.util.testTx
 import kotliquery.queryOf
 import kotliquery.sessionOf
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import java.util.Arrays
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -100,27 +103,127 @@ class UserTest {
     }
 
     @Test
-    fun testVerifyUserPassword() = testTx { dbSess ->
+    fun emailNormalizationTrimsAndLowercases() {
+        assertEquals(
+            "user@example.com",
+            normalizeAccountEmail(" User@Example.COM ")
+        )
+    }
+
+    @Test
+    fun createUserRoundTripsVerificationAndTermsMetadata() = testTx { dbSess ->
+        val verifiedAt =
+            ZonedDateTime.of(2026, 1, 2, 3, 4, 5, 0, ZoneOffset.UTC)
+        val acceptedAt =
+            ZonedDateTime.of(2026, 2, 3, 4, 5, 6, 0, ZoneOffset.UTC)
+
         val userId = createUser(
             dbSess,
-            email = "a@b.com",
-            name = "Dave Silverman",
+            email = "metadata@example.com",
+            name = "Metadata User",
             passwordText = "1234",
-            tosAccepted = true
+            tosAccepted = true,
+            emailVerifiedAt = verifiedAt,
+            tosVersion = "2026-01",
+            tosAcceptedAt = acceptedAt
+        )
+
+        val user = getUser(dbSess, userId)
+        assertNotNull(user)
+        assertEquals(
+            verifiedAt.toInstant(),
+            user.emailVerifiedAt?.toInstant()
+        )
+        assertEquals("2026-01", user.tosVersion)
+        assertEquals(
+            acceptedAt.toInstant(),
+            user.tosAcceptedAt?.toInstant()
+        )
+    }
+
+    @Test
+    fun authenticateVerifiedUserReturnsSuccess() = testTx { dbSess ->
+        val userId = createUser(
+            dbSess,
+            email = "verified@example.com",
+            name = "Verified User",
+            passwordText = "1234",
+            emailVerifiedAt = ZonedDateTime.now(ZoneOffset.UTC)
         )
 
         assertEquals(
-            userId,
-            authenticateUser(dbSess, "a@b.com", "1234")
+            AuthenticationResult.Success(userId),
+            authenticateUser(dbSess, "verified@example.com", "1234")
         )
-        assertEquals(
-            null,
-            authenticateUser(dbSess, "a@b.com", "incorrect")
+    }
+
+    @Test
+    fun authenticateUnverifiedUserReturnsEmailNotVerified() =
+        testTx { dbSess ->
+            createUser(
+                dbSess,
+                email = "user-unverified@example.com",
+                name = "Unverified User",
+                passwordText = "1234"
+            )
+
+            assertEquals(
+                AuthenticationResult.EmailNotVerified,
+                authenticateUser(
+                    dbSess,
+                    "user-unverified@example.com",
+                    "1234"
+                )
+            )
+        }
+
+    @Test
+    fun authenticateRejectsWrongPasswordAndUnknownEmail() =
+        testTx { dbSess ->
+            createUser(
+                dbSess,
+                email = "verified@example.com",
+                name = "Verified User",
+                passwordText = "1234",
+                emailVerifiedAt = ZonedDateTime.now(ZoneOffset.UTC)
+            )
+
+            assertEquals(
+                AuthenticationResult.InvalidCredentials,
+                authenticateUser(dbSess, "verified@example.com", "wrong")
+            )
+            assertEquals(
+                AuthenticationResult.InvalidCredentials,
+                authenticateUser(dbSess, "missing@example.com", "1234")
+            )
+        }
+
+    @Test
+    fun createUserDefaultsToUnverified() = testTx { dbSess ->
+        val userId = createUser(
+            dbSess,
+            email = "default@example.com",
+            name = "Default User",
+            passwordText = "1234"
         )
-        assertEquals(
-            null,
-            authenticateUser(dbSess, "does@not.exist", "1234")
-        )
+
+        assertNull(getUser(dbSess, userId)?.emailVerifiedAt)
+    }
+
+    @Test
+    fun repeatableSeedUserIsVerifiedOnFreshDatabase() {
+        sessionOf(testDataSource).use { dbSess ->
+            val row = dbSess.single(
+                queryOf(
+                    "SELECT * FROM user_t WHERE email = ?",
+                    "august@crud.business"
+                ),
+                ::mapFromRow
+            )
+
+            assertNotNull(row)
+            assertNotNull(User.fromRow(row).emailVerifiedAt)
+        }
     }
 
     @Test

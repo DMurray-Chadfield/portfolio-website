@@ -14,7 +14,10 @@ data class User(
     val tosAccepted: Boolean? = null,
     val name: String? = null,
     val passwordHash: ByteBuffer? = null,
-    val password: String? = null
+    val password: String? = null,
+    val emailVerifiedAt: ZonedDateTime? = null,
+    val tosVersion: String? = null,
+    val tosAcceptedAt: ZonedDateTime? = null
 ) {
     companion object {
         private fun Any?.toZoned(): ZonedDateTime? = when (this) {
@@ -35,7 +38,10 @@ data class User(
             tosAccepted = row["tos_accepted"] as Boolean,
             passwordHash = ByteBuffer.wrap(
                 row["password_hash"] as ByteArray
-            )
+            ),
+            emailVerifiedAt = row["email_verified_at"].toZoned(),
+            tosVersion = row["tos_version"] as? String,
+            tosAcceptedAt = row["tos_accepted_at"].toZoned()
         )
     }
 }

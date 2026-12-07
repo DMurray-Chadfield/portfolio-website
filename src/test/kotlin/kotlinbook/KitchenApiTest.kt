@@ -29,6 +29,8 @@ import kotlinbook.util.testDataSource
 import kotliquery.queryOf
 import kotliquery.sessionOf
 import java.time.Instant
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -44,6 +46,7 @@ private const val SHOPPING_ENTRIES_PATH = "/api/kitchen/shopping-entries"
 private const val KITCHEN_EMAIL = "kitchen@example.com"
 private const val OTHER_EMAIL = "other@example.com"
 private const val PASSWORD = "password"
+private val VERIFIED_AT = ZonedDateTime.now(ZoneOffset.UTC)
 
 class KitchenApiTest {
     @BeforeTest
@@ -70,13 +73,15 @@ class KitchenApiTest {
                 dbSess,
                 KITCHEN_EMAIL,
                 "Kitchen User",
-                PASSWORD
+                PASSWORD,
+                emailVerifiedAt = VERIFIED_AT
             )
             createUser(
                 dbSess,
                 OTHER_EMAIL,
                 "Other User",
-                PASSWORD
+                PASSWORD,
+                emailVerifiedAt = VERIFIED_AT
             )
         }
     }

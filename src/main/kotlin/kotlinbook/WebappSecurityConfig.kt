@@ -51,11 +51,11 @@ open class WebappSecurityConfig {
                 val username = auth.principal as String
                 val password = auth.credentials as String
 
-                val userId = sessionOf(dataSource).use { dbSess ->
+                val result = sessionOf(dataSource).use { dbSess ->
                     authenticateUser(dbSess, username, password)
                 }
 
-                if (userId != null) {
+                if (result is AuthenticationResult.Success) {
                     return UsernamePasswordAuthenticationToken(
                         username,
                         password,

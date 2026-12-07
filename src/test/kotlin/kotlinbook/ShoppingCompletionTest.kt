@@ -39,6 +39,8 @@ import kotlinbook.util.testTx
 import kotliquery.TransactionalSession
 import kotliquery.queryOf
 import kotliquery.sessionOf
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -53,6 +55,7 @@ private const val COMPLETION_EMAIL = "kitchen@example.com"
 private const val COMPLETION_OTHER_EMAIL = "other@example.com"
 private const val COMPLETION_PASSWORD = "password"
 private const val SHOPPING_LISTS_PATH = "/api/kitchen/shopping-lists"
+private val VERIFIED_AT = ZonedDateTime.now(ZoneOffset.UTC)
 
 class ShoppingCompletionTest {
     @BeforeTest
@@ -79,13 +82,15 @@ class ShoppingCompletionTest {
                 dbSess,
                 COMPLETION_EMAIL,
                 "Kitchen User",
-                COMPLETION_PASSWORD
+                COMPLETION_PASSWORD,
+                emailVerifiedAt = VERIFIED_AT
             )
             createUser(
                 dbSess,
                 COMPLETION_OTHER_EMAIL,
                 "Other User",
-                COMPLETION_PASSWORD
+                COMPLETION_PASSWORD,
+                emailVerifiedAt = VERIFIED_AT
             )
         }
     }
