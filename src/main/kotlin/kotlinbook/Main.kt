@@ -80,6 +80,21 @@ import kotlin.time.Duration
 
 private val log = LoggerFactory.getLogger("kotlinbook.Main")
 
+private val configSecretsRegex =
+    "password|secret|key|url|whitelist|username"
+        .toRegex(RegexOption.IGNORE_CASE)
+
+internal fun formatConfigForLogging(config: WebappConfig): String =
+    WebappConfig::class.declaredMemberProperties
+        .sortedBy { it.name }
+        .joinToString(separator = "\n") { property ->
+            if (configSecretsRegex.containsMatchIn(property.name)) {
+                "${property.name} = *****"
+            } else {
+                "${property.name} = ${property.get(config)}"
+            }
+        }
+
 val env = System.getenv("KOTLINBOOK_ENV") ?: "local"
 
 
@@ -89,20 +104,9 @@ fun main() {
 
     val webappConfig = createAppConfig(env)
     val dataSource = createAndMigrateDataSource(webappConfig)
-    val secretsRegex = "password|secret|key|url|whitelist"
-        .toRegex(RegexOption.IGNORE_CASE)
-    log.debug("Configuration loaded successfully: ${
-        WebappConfig::class.declaredMemberProperties
-            .sortedBy { it.name }
-            .map {
-                if (secretsRegex.containsMatchIn(it.name)) {
-                    "${it.name} = ${it.get(webappConfig).toString().take(2)}*****"
-                } else {
-                    "${it.name} = ${it.get(webappConfig)}"
-                }
-            }
-            .joinToString(separator = "\n")
-    }")
+    log.debug(
+        "Configuration loaded successfully: ${formatConfigForLogging(webappConfig)}"
+    )
 
     dataSource.getConnection().use {
         conn -> conn.createStatement().use {

@@ -14,6 +14,10 @@ class SmtpEmailSender(config: WebappConfig) : EmailSender {
     internal val host: String = config.smtpHost.trim()
     internal val port: Int = config.smtpPort
     internal val startTls: Boolean = config.smtpStartTls
+    internal val startTlsRequired: Boolean = startTls
+    internal val connectionTimeoutMillis: Int = SMTP_TIMEOUT_MILLIS
+    internal val readTimeoutMillis: Int = SMTP_TIMEOUT_MILLIS
+    internal val writeTimeoutMillis: Int = SMTP_TIMEOUT_MILLIS
 
     private val senderAddress: String = config.emailFrom.trim()
     private val username: String = config.smtpUsername.trim()
@@ -41,6 +45,19 @@ class SmtpEmailSender(config: WebappConfig) : EmailSender {
             setProperty("mail.smtp.host", host)
             setProperty("mail.smtp.port", port.toString())
             setProperty("mail.smtp.starttls.enable", startTls.toString())
+            setProperty(
+                "mail.smtp.starttls.required",
+                startTlsRequired.toString()
+            )
+            setProperty(
+                "mail.smtp.connectiontimeout",
+                connectionTimeoutMillis.toString()
+            )
+            setProperty("mail.smtp.timeout", readTimeoutMillis.toString())
+            setProperty(
+                "mail.smtp.writetimeout",
+                writeTimeoutMillis.toString()
+            )
             setProperty("mail.smtp.auth", username.isNotEmpty().toString())
         }
 
@@ -69,5 +86,9 @@ class SmtpEmailSender(config: WebappConfig) : EmailSender {
         }
 
         Transport.send(mimeMessage)
+    }
+
+    private companion object {
+        const val SMTP_TIMEOUT_MILLIS = 10_000
     }
 }
