@@ -1,6 +1,7 @@
 package kotlinbook
 
 import at.favre.lib.crypto.bcrypt.BCrypt
+import at.favre.lib.crypto.bcrypt.LongPasswordStrategies
 import io.ktor.server.auth.Principal
 import io.ktor.util.hex
 import kotlinbook.db.mapFromRow
@@ -10,8 +11,13 @@ import java.security.SecureRandom
 import java.sql.Timestamp
 import java.time.ZonedDateTime
 
-val bcryptHasher = BCrypt.withDefaults()
-val bcryptVerifier = BCrypt.verifyer()
+val bcryptHasher = BCrypt.with(
+    LongPasswordStrategies.truncate(BCrypt.Version.VERSION_2A)
+)
+val bcryptVerifier = BCrypt.verifyer(
+    BCrypt.Version.VERSION_2A,
+    LongPasswordStrategies.truncate(BCrypt.Version.VERSION_2A)
+)
 
 sealed class AuthenticationResult {
     data class Success(val userId: Long) : AuthenticationResult()

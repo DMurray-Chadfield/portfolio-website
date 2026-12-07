@@ -7,6 +7,7 @@ import kotlinbook.db.mapFromRow
 import kotlinbook.domain.User
 import kotlinbook.util.testDataSource
 import kotlinbook.util.testTx
+import at.favre.lib.crypto.bcrypt.BCrypt
 import kotliquery.queryOf
 import kotliquery.sessionOf
 import java.time.ZoneOffset
@@ -18,6 +19,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class UserTest {
     @Test
@@ -255,5 +257,47 @@ class UserTest {
         )!!["password_hash"] as ByteArray
 
         assertFalse(Arrays.equals(userAHash, userBHash))
+    }
+
+    @Test
+    fun existingBcryptHashesStillVerify() {
+        val legacyTen = BCrypt.withDefaults().hash(
+            10,
+            "legacy-password-ten".toByteArray(Charsets.UTF_8)
+        )
+        val legacyTwelve = BCrypt.withDefaults().hash(
+            12,
+            "legacy-password-twelve".toByteArray(Charsets.UTF_8)
+        )
+
+        assertTrue(
+            bcryptVerifier.verify(
+                "legacy-password-ten".toByteArray(Charsets.UTF_8),
+                legacyTen
+            ).verified
+        )
+        assertTrue(
+            bcryptVerifier.verify(
+                "legacy-password-twelve".toByteArray(Charsets.UTF_8),
+                legacyTwelve
+            ).verified
+        )
+        assertFalse(
+            bcryptVerifier.verify(
+                "wrong-password".toByteArray(Charsets.UTF_8),
+                legacyTen
+            ).verified
+        )
+
+        val freshHash = bcryptHasher.hash(
+            10,
+            "fresh-password".toByteArray(Charsets.UTF_8)
+        )
+        assertTrue(
+            BCrypt.verifyer().verify(
+                "fresh-password".toByteArray(Charsets.UTF_8),
+                freshHash
+            ).verified
+        )
     }
 }

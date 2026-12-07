@@ -10,6 +10,7 @@ import kotlinbook.domain.SignupResult
 import kotlinbook.util.FakeEmailSender
 import kotlinbook.util.testAppConfig
 import kotlinbook.util.testDataSource
+import kotlinbook.web.validation.validatePassword
 import kotliquery.queryOf
 import kotliquery.sessionOf
 import kotlinx.coroutines.Dispatchers
@@ -286,6 +287,49 @@ class AccountServiceTest {
     }
 
     @Test
+    fun seventyTwoByteSignupPasswordPersistsAndAuthenticates() {
+        val service = accountService()
+        val email = uniqueEmail("pw-72")
+        val password = "\u3042".repeat(24)
+        assertEquals(72, password.toByteArray(Charsets.UTF_8).size)
+
+        assertEquals(SignupResult.Accepted, signup(service, email, password))
+
+        val userId = assertNotNull(assertNotNull(findUser(email)).id)
+        val hash = assertNotNull(findUser(email)).let {
+            assertNotNull(it.passwordHash)
+        }.array()
+        assertTrue(
+            bcryptVerifier.verify(
+                password.toByteArray(Charsets.UTF_8),
+                hash
+            ).verified
+        )
+
+        markEmailVerified(userId)
+        assertEquals(
+            AuthenticationResult.Success(userId),
+            sessionOf(testDataSource).use {
+                authenticateUser(it, email, password)
+            }
+        )
+    }
+
+    @Test
+    fun seventyThreeBytePasswordIsRejectedWithoutInsert() {
+        val service = accountService()
+        val email = uniqueEmail("pw-73")
+        val password = "a".repeat(73)
+        assertEquals(73, password.toByteArray(Charsets.UTF_8).size)
+
+        assertTrue(
+            validatePassword(password).fold({ it.error.isNotBlank() }, { false })
+        )
+        assertIs<SignupResult.Invalid>(signup(service, email, password))
+        assertNull(findUser(email))
+    }
+
+    @Test
     fun concurrentSignupCreatesOneAccount() {
         val calls = AtomicInteger(0)
         val barrier = CyclicBarrier(2)
@@ -412,6 +456,18 @@ class AccountServiceTest {
                 tosAcceptedAt = tosAcceptedAt
             )
         }
+
+    private fun markEmailVerified(userId: Long) {
+        sessionOf(testDataSource).use { dbSess ->
+            dbSess.update(
+                queryOf(
+                    "UPDATE user_t SET email_verified_at = ? WHERE id = ?",
+                    ZonedDateTime.now(clock),
+                    userId
+                )
+            )
+        }
+    }
 }
 
 private class MutableClock(private var currentInstant: Instant) : Clock() {
