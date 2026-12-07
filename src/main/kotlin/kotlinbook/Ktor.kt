@@ -29,9 +29,12 @@ import io.ktor.server.sessions.maxAge
 import io.ktor.server.sessions.sessions
 import io.ktor.server.sessions.set
 import io.ktor.util.hex
+import kotlinbook.account.AccountService
+import kotlinbook.account.createEmailSender
 import kotlinbook.db.getUser
 import kotlinbook.db.mapFromRow
 import kotlinbook.domain.User
+import kotlinbook.web.accountRoutes
 import kotlinbook.web.canAccessKitchen
 import kotlinbook.web.html.AppLayout
 import kotlinbook.web.kitchenRoutes
@@ -71,7 +74,15 @@ private data class LoginApiBody(
     val password: String? = null
 )
 
-fun Application.createKtorApplication(webappConfig: WebappConfig, dataSource: DataSource) {
+fun Application.createKtorApplication(
+    webappConfig: WebappConfig,
+    dataSource: DataSource,
+    accountService: AccountService = AccountService(
+        dataSource,
+        createEmailSender(webappConfig),
+        webappConfig
+    )
+) {
     install(StatusPages) {
         exception<Throwable> { call, cause ->
             log.error("An unknown error occurred", cause)
@@ -281,6 +292,8 @@ fun Application.createKtorApplication(webappConfig: WebappConfig, dataSource: Da
         })
 
         kitchenRoutes(webappConfig, dataSource)
+
+        accountRoutes(accountService)
 
         singlePageApplication {
             if (webappConfig.useFileSystemAssets) {
