@@ -28,6 +28,10 @@ describe("Navbar Kitchen link", () => {
 
     expect(screen.queryByRole("link", { name: "Kitchen" })).not.toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Login" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Sign up" })).toHaveAttribute(
+      "href",
+      "/signup"
+    )
   })
 
   it("hides the Kitchen link from authenticated users without Kitchen access", () => {
@@ -35,6 +39,9 @@ describe("Navbar Kitchen link", () => {
 
     expect(screen.queryByRole("link", { name: "Kitchen" })).not.toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Profile" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: "Sign up" })
+    ).not.toBeInTheDocument()
   })
 
   it("shows the Kitchen link to whitelisted users", () => {

@@ -6,6 +6,8 @@ import { KitchenProvider } from "./context/KitchenContext"
 import LandingPage from "./pages/LandingPage"
 import LoginPage from "./pages/LoginPage"
 import ProfilePage from "./pages/ProfilePage"
+import ResendVerificationPage from "./pages/ResendVerificationPage"
+import SignupPage from "./pages/SignupPage"
 import RoyalTreePage from "./pages/royalTree/RoyalTreePage"
 import GurpsCreatorPage from "./pages/gurps/GurpsCreatorPage"
 import KitchenLayout from "./pages/kitchen/KitchenLayout"
@@ -26,6 +28,11 @@ function App() {
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/signup" element={<SignupPage />} />
+          <Route
+            path="/resend-verification"
+            element={<ResendVerificationPage />}
+          />
           <Route
             path="/profile"
             element={

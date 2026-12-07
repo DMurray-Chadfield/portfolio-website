@@ -42,3 +42,15 @@ describe("App family-tree layout", () => {
     expect(html).not.toContain("app-main-family-tree")
   })
 })
+
+describe("App account routes", () => {
+  it("renders the signup route before the catch-all", () => {
+    const html = renderAt("/signup")
+    expect(html).toContain("Create account")
+  })
+
+  it("renders the resend verification route before the catch-all", () => {
+    const html = renderAt("/resend-verification")
+    expect(html).toContain("Resend verification")
+  })
+})
