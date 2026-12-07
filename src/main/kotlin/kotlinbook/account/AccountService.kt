@@ -100,7 +100,10 @@ class AccountService(
                 findUserByEmail(dbSess, email)
             }
         } ?: return
-        deliverAccountEmail(user)
+        if (user.emailVerifiedAt != null) {
+            return
+        }
+        deliverVerification(user, respectCooldown = true)
     }
 
     internal suspend fun deliverVerification(

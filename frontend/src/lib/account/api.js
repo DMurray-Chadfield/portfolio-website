@@ -1,5 +1,6 @@
 async function postJson(path, body) {
   let response
+  let rawBody
   try {
     response = await fetch(path, {
       method: "POST",
@@ -9,6 +10,7 @@ async function postJson(path, body) {
       },
       body: JSON.stringify(body)
     })
+    rawBody = await response.text()
   } catch {
     return {
       success: false,
@@ -18,7 +20,6 @@ async function postJson(path, body) {
     }
   }
 
-  const rawBody = await response.text()
   const payload = (() => {
     try {
       return JSON.parse(rawBody)

@@ -123,17 +123,18 @@ openssl rand -hex 32   # KOTLINBOOK_REMEMBER_ME_KEY
 
 The three `VITE_PRIVACY_*` values are **build-time only**, unlike the runtime
 variables above. They are baked into the JavaScript bundle when the frontend is
-built, so they must be present in the environment of the build itself:
+built, so they must be set before `npm run build` / `./gradlew shadowJar`:
 
 ```bash
 cd frontend && npm run build     # frontend bundle
 ./gradlew shadowJar              # production JAR (builds the frontend too)
-docker build -f Dockerfile ...   # Docker image
 ```
 
-Supplying them only to `docker run` cannot change an already-built bundle — a
-rebuild is required. Never put real secrets in `VITE_` values: everything in a
-`VITE_` variable is readable by every visitor.
+The Docker image only carries the already-built bundle — the Dockerfile copies
+the prebuilt JAR and does not build the frontend. Supplying them only to
+`docker run` cannot change an already-built bundle — a rebuild is required.
+Never put real secrets in `VITE_` values: everything in a `VITE_` variable is
+readable by every visitor.
 
 | Variable | Required | Description |
 |----------|:--------:|-------------|

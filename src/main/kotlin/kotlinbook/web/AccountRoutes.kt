@@ -1,6 +1,8 @@
 package kotlinbook.web
 
-import com.google.gson.Gson
+import com.google.gson.JsonNull
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import io.ktor.server.application.call
 import io.ktor.server.request.receiveText
 import io.ktor.server.routing.Route
@@ -28,7 +30,7 @@ private data class ResendVerificationApiBody(
 
 fun Route.accountRoutes(accountService: AccountService) {
     post("/api/signup", webResponse {
-        val body = parseBody<SignupApiBody>(call.receiveText())
+        val body = parseSignupBody(call.receiveText())
             ?: return@webResponse invalidPayload()
 
         when (
@@ -53,7 +55,7 @@ fun Route.accountRoutes(accountService: AccountService) {
     })
 
     post("/api/verify-email", webResponse {
-        val body = parseBody<VerifyEmailApiBody>(call.receiveText())
+        val body = parseVerifyEmailBody(call.receiveText())
             ?: return@webResponse invalidPayload()
         val token = body.token
 
@@ -81,7 +83,7 @@ fun Route.accountRoutes(accountService: AccountService) {
     })
 
     post("/api/resend-verification", webResponse {
-        val body = parseBody<ResendVerificationApiBody>(call.receiveText())
+        val body = parseResendVerificationBody(call.receiveText())
             ?: return@webResponse invalidPayload()
         val email = body.email
 
@@ -100,8 +102,61 @@ fun Route.accountRoutes(accountService: AccountService) {
     })
 }
 
-private inline fun <reified T> parseBody(raw: String): T? =
-    runCatching { Gson().fromJson(raw, T::class.java) }.getOrNull()
+private fun parseSignupBody(raw: String): SignupApiBody? {
+    val fields = JsonFields(raw)
+    val body = SignupApiBody(
+        email = fields.stringOrNull("email"),
+        password = fields.stringOrNull("password"),
+        name = fields.stringOrNull("name"),
+        tosAccepted = fields.booleanOrNull("tosAccepted")
+    )
+    return if (fields.valid) body else null
+}
+
+private fun parseVerifyEmailBody(raw: String): VerifyEmailApiBody? {
+    val fields = JsonFields(raw)
+    val body = VerifyEmailApiBody(token = fields.stringOrNull("token"))
+    return if (fields.valid) body else null
+}
+
+private fun parseResendVerificationBody(raw: String): ResendVerificationApiBody? {
+    val fields = JsonFields(raw)
+    val body = ResendVerificationApiBody(email = fields.stringOrNull("email"))
+    return if (fields.valid) body else null
+}
+
+private class JsonFields(raw: String) {
+    private val obj = runCatching {
+        JsonParser.parseString(raw)
+    }.getOrNull() as? JsonObject
+
+    var valid = obj != null
+        private set
+
+    fun stringOrNull(key: String): String? {
+        val value = obj?.get(key) ?: return null
+        if (value is JsonNull) {
+            return null
+        }
+        if (!value.isJsonPrimitive || !value.asJsonPrimitive.isString) {
+            valid = false
+            return null
+        }
+        return value.asString
+    }
+
+    fun booleanOrNull(key: String): Boolean? {
+        val value = obj?.get(key) ?: return null
+        if (value is JsonNull) {
+            return null
+        }
+        if (!value.isJsonPrimitive || !value.asJsonPrimitive.isBoolean) {
+            valid = false
+            return null
+        }
+        return value.asBoolean
+    }
+}
 
 private fun invalidPayload() = JsonWebResponse(
     mapOf(

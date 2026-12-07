@@ -567,7 +567,7 @@ class AccountServiceTest {
     }
 
     @Test
-    fun resendMissingAndVerifiedAddressesSendsNoVerificationToken() {
+    fun resendMissingAndVerifiedAddressesSendsNoMessages() {
         val service = accountService()
         val missing = uniqueEmail("resend-missing")
 
@@ -588,10 +588,7 @@ class AccountServiceTest {
 
         resend(service, verifiedEmail)
 
-        val message = emailSender.messages.single()
-        assertEquals(verifiedEmail, message.to)
-        assertEquals("Account already registered", message.subject)
-        assertTrue(message.text.contains("${testAppConfig.publicBaseUrl}/login"))
+        assertEquals(0, emailSender.messages.size)
         assertTrue(emailSender.rawTokens().isEmpty())
         assertTrue(
             tokenRows(assertNotNull(assertNotNull(findUser(verifiedEmail)).id)).isEmpty()

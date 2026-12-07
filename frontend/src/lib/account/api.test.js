@@ -166,6 +166,30 @@ describe("account API", () => {
     })
   })
 
+  it("returns a network error when the response body cannot be read", async () => {
+    globalThis.fetch.mockResolvedValue({
+      ok: true,
+      status: 202,
+      text: async () => {
+        throw new TypeError("body stream failed")
+      }
+    })
+
+    const result = await signup({
+      email: "ada@example.com",
+      password: "correct horse",
+      name: "",
+      tosAccepted: true
+    })
+
+    expect(result).toEqual({
+      success: false,
+      error: "Network error",
+      code: null,
+      message: null
+    })
+  })
+
   it("returns a network error when fetch rejects", async () => {
     globalThis.fetch.mockRejectedValue(new TypeError("Failed to fetch"))
 

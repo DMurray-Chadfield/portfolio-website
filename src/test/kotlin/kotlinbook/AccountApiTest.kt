@@ -38,6 +38,8 @@ private const val GenericAcceptedBody =
     """{"success":true,"message":"If the email is eligible, verification instructions will be sent."}"""
 private const val InvalidTokenBody =
     """{"success":false,"error":"Verification link is invalid or expired"}"""
+private const val InvalidPayloadBody =
+    """{"success":false,"error":"Invalid request payload"}"""
 private const val FixedInstant = "2026-12-03T12:00:00Z"
 private val FixedZoned = Instant.parse(FixedInstant).atZone(ZoneOffset.UTC)
 
@@ -147,6 +149,63 @@ class AccountApiTest {
     }
 
     @Test
+    fun wrongTypedJsonScalarsReturn400WithoutInsert() = testApplication {
+        val client = startApp()
+        val coercedTosEmail = "valid@example.test"
+
+        val coercedTos = client.postJson(
+            "/api/signup",
+            """{"email":"$coercedTosEmail","password":"correct horse battery","tosAccepted":"true"}"""
+        )
+        assertEquals(HttpStatusCode.BadRequest, coercedTos.status)
+        assertEquals(InvalidPayloadBody, coercedTos.bodyAsText())
+        assertNull(findUser(coercedTosEmail))
+
+        val numericNameEmail = uniqueEmail("wrongtype-name")
+        val numericName = client.postJson(
+            "/api/signup",
+            """{"email":"$numericNameEmail","password":"correct horse battery","name":42,"tosAccepted":true}"""
+        )
+        assertEquals(HttpStatusCode.BadRequest, numericName.status)
+        assertEquals(InvalidPayloadBody, numericName.bodyAsText())
+        assertNull(findUser(numericNameEmail))
+
+        val booleanPasswordEmail = uniqueEmail("wrongtype-password")
+        val booleanPassword = client.postJson(
+            "/api/signup",
+            """{"email":"$booleanPasswordEmail","password":true,"tosAccepted":true}"""
+        )
+        assertEquals(HttpStatusCode.BadRequest, booleanPassword.status)
+        assertEquals(InvalidPayloadBody, booleanPassword.bodyAsText())
+        assertNull(findUser(booleanPasswordEmail))
+
+        val numericTosEmail = uniqueEmail("wrongtype-tos")
+        val numericTos = client.postJson(
+            "/api/signup",
+            """{"email":"$numericTosEmail","password":"correct horse battery","tosAccepted":1}"""
+        )
+        assertEquals(HttpStatusCode.BadRequest, numericTos.status)
+        assertEquals(InvalidPayloadBody, numericTos.bodyAsText())
+        assertNull(findUser(numericTosEmail))
+
+        val numericResend = client.postJson(
+            "/api/resend-verification",
+            """{"email":123}"""
+        )
+        assertEquals(HttpStatusCode.BadRequest, numericResend.status)
+        assertEquals(InvalidPayloadBody, numericResend.bodyAsText())
+
+        val numericToken = client.postJson(
+            "/api/verify-email",
+            """{"token":123}"""
+        )
+        assertEquals(HttpStatusCode.BadRequest, numericToken.status)
+        assertEquals(InvalidPayloadBody, numericToken.bodyAsText())
+
+        assertTrue(emailSender.messages.isEmpty())
+    }
+
+    @Test
     fun signupValidationFailureReturns422() = testApplication {
         val client = startApp()
         val missingTos = uniqueEmail("missing-tos")
@@ -252,18 +311,12 @@ class AccountApiTest {
         assertEquals(1, responses.map { it.bodyAsText() }.distinct().size)
 
         val messages = emailSender.messages
-        assertEquals(2, messages.size)
+        assertEquals(1, messages.size)
+        assertEquals(unverified, messages.single().to)
+        assertEquals("Verify your account", messages.single().subject)
         assertEquals(
-            setOf(verified, unverified),
-            messages.map { it.to }.toSet()
-        )
-        assertEquals(
-            1,
+            0,
             messages.count { it.subject == "Account already registered" }
-        )
-        assertEquals(
-            1,
-            messages.count { it.subject == "Verify your account" }
         )
     }
 
