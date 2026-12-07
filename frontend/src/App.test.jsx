@@ -43,6 +43,18 @@ describe("App family-tree layout", () => {
   })
 })
 
+describe("App footer", () => {
+  it.each(["/", "/login", "/signup", "/family-tree"])(
+    "renders legal links at %s",
+    (path) => {
+      const html = renderAt(path)
+      expect(html).toContain("<footer")
+      expect(html).toContain('href="/privacy"')
+      expect(html).toContain('href="/terms"')
+    }
+  )
+})
+
 describe("App account routes", () => {
   it("renders the signup route before the catch-all", () => {
     const html = renderAt("/signup")
