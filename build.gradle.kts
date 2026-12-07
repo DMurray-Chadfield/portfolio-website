@@ -36,6 +36,7 @@ dependencies {
     implementation("io.arrow-kt:arrow-fx-stm:1.1.2")
     implementation("io.ktor:ktor-server-html-builder:2.1.2")
     implementation("at.favre.lib:bcrypt:0.9.0")
+    implementation("com.sun.mail:jakarta.mail:2.0.1")
     implementation("io.ktor:ktor-server-auth:2.1.2")
     implementation("io.ktor:ktor-server-sessions:2.1.2")
     implementation("io.ktor:ktor-server-forwarded-header:2.1.2")
