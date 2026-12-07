@@ -29,6 +29,7 @@ import java.time.ZonedDateTime
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 private const val DB_PROBE_PATH = "/api/kitchen-db-probe"
@@ -230,6 +231,33 @@ class AuthApiTest {
             )
         }
 
+    @Test
+    fun legacySecretRejectsSessionWhoseUserBecameUnverified() =
+        testApplication {
+            val client = startApp(followRedirects = false)
+
+            assertEquals(
+                HttpStatusCode.OK,
+                client.login(KITCHEN_EMAIL).status
+            )
+            markEmailUnverified(KITCHEN_EMAIL)
+
+            val response = client.get("/secret")
+
+            assertEquals(HttpStatusCode.Found, response.status)
+            assertEquals(
+                "/legacy-login",
+                response.headers[HttpHeaders.Location]
+            )
+            assertFalse(
+                response.bodyAsText().contains("You're logged in.")
+            )
+            val setCookie = response.headers.getAll(HttpHeaders.SetCookie)
+            assertTrue(
+                setCookie.orEmpty().any { it.contains("user-session") }
+            )
+        }
+
     private fun markEmailUnverified(email: String) {
         sessionOf(testDataSource).use { dbSess ->
             dbSess.update(
@@ -242,7 +270,9 @@ class AuthApiTest {
         }
     }
 
-    private fun ApplicationTestBuilder.startApp(): HttpClient {
+    private fun ApplicationTestBuilder.startApp(
+        followRedirects: Boolean = true
+    ): HttpClient {
         application {
             setUpKtorCookieSecurity(testAppConfig, testDataSource)
             createKtorApplication(testAppConfig, testDataSource)
@@ -272,6 +302,7 @@ class AuthApiTest {
 
         return createClient {
             install(HttpCookies)
+            this.followRedirects = followRedirects
         }
     }
 

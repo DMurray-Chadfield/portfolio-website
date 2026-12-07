@@ -349,21 +349,32 @@ fun Application.setUpKtorCookieSecurity(
         authenticate("auth-session") {
             get("/secret", webResponseDb(dataSource) { dbSess ->
                 val userSession = call.principal<UserSession>()!!
-                val user = getUser(dbSess, userSession.userId)!!
+                val user = getUser(dbSess, userSession.userId)
 
-                HtmlWebResponse(
-                    AppLayout("Welcome, ${user.email}").apply {
-                        pageBody {
-                            h1 {
-                                +"Hello there, ${user.email}"
-                            }
-                            p { +"You're logged in." }
-                            p {
-                                a(href = "/logout") { +"Log out" }
+                if (user == null || user.emailVerifiedAt == null) {
+                    call.sessions.clear<UserSession>()
+                    TextWebResponse(
+                        body = "",
+                        statusCode = HttpStatusCode.Found.value,
+                        headers = mapOf(
+                            "Location" to listOf("/legacy-login")
+                        )
+                    )
+                } else {
+                    HtmlWebResponse(
+                        AppLayout("Welcome, ${user.email}").apply {
+                            pageBody {
+                                h1 {
+                                    +"Hello there, ${user.email}"
+                                }
+                                p { +"You're logged in." }
+                                p {
+                                    a(href = "/logout") { +"Log out" }
+                                }
                             }
                         }
-                    }
-                )
+                    )
+                }
             })
         }
 

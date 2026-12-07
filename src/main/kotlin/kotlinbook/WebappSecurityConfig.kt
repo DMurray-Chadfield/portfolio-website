@@ -63,14 +63,6 @@ open class WebappSecurityConfig {
                     )
                 }
 
-                if (username == "quentin" && password == "test") {
-                    return UsernamePasswordAuthenticationToken(
-                        username,
-                        password,
-                        listOf(SimpleGrantedAuthority("ROLE_ADMIN"))
-                    )
-                }
-
                 return null
             }
 
