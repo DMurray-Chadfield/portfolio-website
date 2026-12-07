@@ -53,4 +53,9 @@ describe("App account routes", () => {
     const html = renderAt("/resend-verification")
     expect(html).toContain("Resend verification")
   })
+
+  it("renders the verification route before the catch-all", () => {
+    const html = renderAt("/verify-email")
+    expect(html).toContain("Verifying your email")
+  })
 })

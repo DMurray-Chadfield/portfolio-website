@@ -8,6 +8,7 @@ import LoginPage from "./pages/LoginPage"
 import ProfilePage from "./pages/ProfilePage"
 import ResendVerificationPage from "./pages/ResendVerificationPage"
 import SignupPage from "./pages/SignupPage"
+import VerifyEmailPage from "./pages/VerifyEmailPage"
 import RoyalTreePage from "./pages/royalTree/RoyalTreePage"
 import GurpsCreatorPage from "./pages/gurps/GurpsCreatorPage"
 import KitchenLayout from "./pages/kitchen/KitchenLayout"
@@ -33,6 +34,7 @@ function App() {
             path="/resend-verification"
             element={<ResendVerificationPage />}
           />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route
             path="/profile"
             element={
