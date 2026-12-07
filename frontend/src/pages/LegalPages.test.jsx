@@ -6,7 +6,7 @@ import App from "../App.jsx"
 import { AuthProvider } from "../context/AuthContext.jsx"
 import PrivacyPage from "./PrivacyPage.jsx"
 import TermsPage from "./TermsPage.jsx"
-import { termsVersion } from "../content/legal.js"
+import { privacyEffectiveDate, termsVersion } from "../content/legal.js"
 
 function renderLegal(element) {
   return render(<MemoryRouter>{element}</MemoryRouter>)
@@ -46,11 +46,50 @@ describe("PrivacyPage data handling copy", () => {
     expect(text).toMatch(/24 hours/i)
   })
 
-  it("describes the essential encrypted session cookie", () => {
+  it("describes the essential session cookie and discloses legacy session and remember-me cookies", () => {
     renderLegal(<PrivacyPage />)
     const text = pageText()
-    expect(text).toMatch(/essential session cookie/i)
-    expect(text).toMatch(/encrypted/i)
+    expect(text).toMatch(/user-session/i)
+    expect(text).toMatch(/encrypted and signed/i)
+    expect(text).toMatch(/legacy/i)
+    expect(text).toMatch(/remember-me/i)
+    expect(text).toMatch(/JSESSIONID/i)
+    expect(text).toMatch(/REMEMBER_ME_KOTLINBOOK/i)
+    expect(text).toMatch(/no analytics, advertising, or marketing cookies/i)
+    expect(text).not.toContain("No other cookies are set")
+  })
+
+  it("describes verification-token cleanup accurately", () => {
+    renderLegal(<PrivacyPage />)
+    const text = pageText()
+    expect(text).toMatch(/deleted once it is used/i)
+    expect(text).toMatch(/expired token is cleaned up during a later account/i)
+    expect(text).toMatch(/when the account is deleted/i)
+    expect(text).not.toMatch(/used, expires, or when the account is deleted/i)
+  })
+
+  it("renders the privacy effective date rather than the terms version", async () => {
+    expect(privacyEffectiveDate).toBe("2026-12-03")
+    vi.doMock("../content/legal.js", () => ({
+      getLegalConfig: () => ({
+        privacyContactEmail: "Not configured",
+        hostingProvider: "Not configured",
+        emailProvider: "Not configured"
+      }),
+      notConfiguredLabel: "Not configured",
+      termsVersion: "TERMS-VERSION-MARKER",
+      termsEffectiveDate: "TERMS-DATE-MARKER",
+      privacyEffectiveDate: "PRIVACY-DATE-MARKER"
+    }))
+    vi.resetModules()
+    const { default: MockedPrivacyPage } = await import("./PrivacyPage.jsx")
+    renderLegal(<MockedPrivacyPage />)
+    const text = pageText()
+    expect(text).toContain("PRIVACY-DATE-MARKER")
+    expect(text).not.toContain("TERMS-VERSION-MARKER")
+    expect(text).not.toContain("TERMS-DATE-MARKER")
+    vi.doUnmock("../content/legal.js")
+    vi.resetModules()
   })
 
   it("describes the hosting and email providers and their standard logs", () => {
@@ -127,6 +166,22 @@ describe("TermsPage", () => {
     expect(text).not.toMatch(
       /marketing consent (is|was|has been) (granted|given|accepted)/i
     )
+  })
+
+  it("shows the placeholder explanation when the contact is not configured", () => {
+    vi.stubEnv("VITE_PRIVACY_CONTACT_EMAIL", "")
+    renderLegal(<TermsPage />)
+    expect(screen.getAllByText("Not configured")).toHaveLength(1)
+    const text = pageText()
+    expect(text).toMatch(/deployment placeholder/i)
+    expect(text).toMatch(/before public launch/i)
+  })
+
+  it("shows the configured contact without the placeholder explanation", () => {
+    vi.stubEnv("VITE_PRIVACY_CONTACT_EMAIL", "privacy@operator.test")
+    renderLegal(<TermsPage />)
+    expect(screen.getByText("privacy@operator.test")).toBeInTheDocument()
+    expect(pageText()).not.toMatch(/deployment placeholder/i)
   })
 
   it("states that operator approval and final legal review are required", () => {

@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom"
-import { getLegalConfig, termsVersion } from "../content/legal"
+import { getLegalConfig, privacyEffectiveDate } from "../content/legal"
 
 function PrivacyPage() {
   const { privacyContactEmail, hostingProvider, emailProvider } = getLegalConfig()
@@ -7,7 +7,7 @@ function PrivacyPage() {
   return (
     <section className="legal-page">
       <h1>Privacy Policy</h1>
-      <p className="legal-meta">Effective date: {termsVersion}</p>
+      <p className="legal-meta">Effective date: {privacyEffectiveDate}</p>
 
       <p>
         This policy describes the account data this site stores and what it is
@@ -31,15 +31,21 @@ function PrivacyPage() {
         <li>The Terms of Service version you accepted and the time of acceptance.</li>
         <li>
           Email verification tokens, stored only as SHA-256 hashes of the raw
-          token. Each token is valid for 24 hours and is deleted once it is
-          used, expires, or when the account is deleted.
+          token. Each token is valid for 24 hours. A token is deleted once it
+          is used, when an expired token is cleaned up during a later account
+          email or account operation, or when the account is deleted.
         </li>
       </ul>
 
-      <h2>Session cookie</h2>
+      <h2>Cookies</h2>
       <p>
-        The site uses one essential session cookie to keep you signed in. The
-        session cookie value is encrypted and signed. No other cookies are set.
+        The account sign-in flow uses one essential session cookie named
+        user-session, whose value is encrypted and signed, to keep you signed
+        in. Legacy and admin session management may also set strictly necessary
+        session or remember-me cookies, such as JSESSIONID and
+        REMEMBER_ME_KOTLINBOOK. All of these cookies are strictly necessary for
+        sign-in and session handling: no analytics, advertising, or marketing
+        cookies are set.
       </p>
 
       <h2>Hosting, email delivery, and logs</h2>

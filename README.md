@@ -100,8 +100,8 @@ safe to commit because it only contains placeholders.
 | `KOTLINBOOK_EMAIL_FROM` | Yes | From-address for account emails, e.g. `no-reply@example.com`. |
 | `KOTLINBOOK_SMTP_HOST` | Yes | SMTP server hostname used for account email delivery in production. |
 | `KOTLINBOOK_SMTP_PORT` | Yes | SMTP port, e.g. `587`. |
-| `KOTLINBOOK_SMTP_USERNAME` | Yes | SMTP username (may be empty for unauthenticated relays). |
-| `KOTLINBOOK_SMTP_PASSWORD` | Yes | SMTP password; required whenever `KOTLINBOOK_SMTP_USERNAME` is set. |
+| `KOTLINBOOK_SMTP_USERNAME` | Yes | SMTP username. The variable must be present in the environment, but its value may be empty for unauthenticated relays. |
+| `KOTLINBOOK_SMTP_PASSWORD` | Yes | SMTP password; must be non-empty whenever `KOTLINBOOK_SMTP_USERNAME` is non-empty (may be empty otherwise). |
 | `KOTLINBOOK_SMTP_STARTTLS` | Yes | `true` or `false`; when `true`, STARTTLS is required for the SMTP connection. |
 
 `KOTLINBOOK_KITCHEN_WHITELIST` is required: production startup fails when it is
@@ -162,7 +162,11 @@ Account emails (verification links and account notices) are delivered by
 - **Production** (`KOTLINBOOK_ENV=production`): `smtp` mode sends through the
   configured SMTP server and **fails fast at startup** when the SMTP/public
   base URL configuration (`KOTLINBOOK_PUBLIC_BASE_URL`, `KOTLINBOOK_EMAIL_FROM`,
-  `KOTLINBOOK_SMTP_*`) is missing or invalid.
+  `KOTLINBOOK_SMTP_*`) is missing or invalid. Every `KOTLINBOOK_SMTP_*`
+  variable must be present in the environment: `KOTLINBOOK_SMTP_USERNAME` may
+  be empty for unauthenticated relays (and its password may then be empty too),
+  but a non-empty username with a blank `KOTLINBOOK_SMTP_PASSWORD` is rejected
+  at startup.
 
 Delivery is synchronous after the database commit without a queue or outbox.
 Delivery failures are recoverable through the resend endpoint and produce the
@@ -347,7 +351,15 @@ manually:
    address (or complete a one-time verification link sent to it). Do not delete
    an account based on a request from a different address.
 2. **Take the required database backup** and note its retention deadline.
-3. **Delete the normalized user row in a transaction** (emails are stored
+3. **Capture the account's numeric id** before deleting anything:
+
+   ```sql
+   SELECT id FROM user_t WHERE email = LOWER(TRIM('user@example.com'));
+   ```
+
+   Note the returned value as `<captured id>`; the confirmation checks below
+   need it because the user row itself is gone after the deletion.
+4. **Delete the normalized user row in a transaction** (emails are stored
    lowercase and trimmed):
 
    ```sql
@@ -361,17 +373,17 @@ manually:
    and the Kitchen tables' `created_by`/`updated_by` actor references are
    `ON DELETE SET NULL` (shared content is kept with the author reference
    cleared).
-4. **Confirm the deletion:**
+5. **Confirm the deletion** using the id captured in step 3 (query
+   `email_verification_token_t` directly by `user_id`; do not join back to the
+   deleted `user_t` row):
 
    ```sql
    SELECT COUNT(*) FROM user_t WHERE email = LOWER(TRIM('user@example.com'));
-   SELECT COUNT(*) FROM email_verification_token_t t
-   JOIN user_t u ON u.id = t.user_id
-   WHERE u.email = LOWER(TRIM('user@example.com'));
+   SELECT COUNT(*) FROM email_verification_token_t WHERE user_id = <captured id>;
    ```
 
    Both must return `0`.
-5. **Apply the backup-retention policy.** The backup taken in step 2 (and any
+6. **Apply the backup-retention policy.** The backup taken in step 2 (and any
    older backups) still contains the deleted data; retain it only as long as
    the documented backup-retention policy requires, then let it rotate out and
    record the deletion date.

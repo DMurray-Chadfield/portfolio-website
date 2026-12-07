@@ -1,5 +1,10 @@
 import { Link } from "react-router-dom"
-import { getLegalConfig, termsEffectiveDate, termsVersion } from "../content/legal"
+import {
+  getLegalConfig,
+  notConfiguredLabel,
+  termsEffectiveDate,
+  termsVersion
+} from "../content/legal"
 
 function TermsPage() {
   const { privacyContactEmail } = getLegalConfig()
@@ -61,7 +66,18 @@ function TermsPage() {
       </p>
 
       <h2>Contact</h2>
-      <p>Questions about these terms: {privacyContactEmail}</p>
+      <p>
+        Questions about these terms:{" "}
+        <span className="legal-contact">{privacyContactEmail}</span>
+      </p>
+      {privacyContactEmail === notConfiguredLabel && (
+        <p className="legal-note">
+          Values shown as “Not configured” are deployment
+          placeholders. Real operator-supplied contact and provider details
+          must replace them, and this copy must pass final legal review and
+          operator approval, before public launch.
+        </p>
+      )}
     </section>
   )
 }

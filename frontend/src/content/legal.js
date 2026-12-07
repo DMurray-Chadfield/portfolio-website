@@ -10,6 +10,8 @@ export const termsVersion = "2026-12-03"
 
 export const termsEffectiveDate = "2026-12-03"
 
+export const privacyEffectiveDate = "2026-12-03"
+
 export const notConfiguredLabel = NotConfigured
 
 export function getLegalConfig() {
