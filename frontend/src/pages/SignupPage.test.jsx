@@ -78,14 +78,16 @@ describe("SignupPage", () => {
     expect(password).toHaveAttribute("type", "password")
     expect(password).toHaveAttribute("autocomplete", "new-password")
 
-    expect(screen.getByRole("checkbox", { name: /terms/i })).toBeRequired()
+    const terms = screen.getByRole("checkbox", { name: /terms/i })
+    expect(terms).toBeRequired()
+    expect(terms).toHaveAccessibleName(/terms of service/i)
+    expect(terms).not.toHaveAccessibleName(/privacy/i)
     expect(
       screen.getByRole("link", { name: "Terms of Service" })
     ).toHaveAttribute("href", "/terms")
-    expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute(
-      "href",
-      "/privacy"
-    )
+    const privacyLink = screen.getByRole("link", { name: "Privacy Policy" })
+    expect(privacyLink).toHaveAttribute("href", "/privacy")
+    expect(terms.labels[0]).not.toContainElement(privacyLink)
     expect(
       screen.getByText(/email address is used only for account verification/i)
     ).toBeInTheDocument()

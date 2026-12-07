@@ -112,10 +112,13 @@ function SignupPage() {
               required
             />
             <label htmlFor="terms">
-              I agree to the <Link to="/terms">Terms of Service</Link> and{" "}
-              <Link to="/privacy">Privacy Policy</Link>.
+              I agree to the <Link to="/terms">Terms of Service</Link>.
             </label>
           </div>
+          <p className="form-note">
+            Read the <Link to="/privacy">Privacy Policy</Link> to understand how
+            account data is handled.
+          </p>
           <p className="form-note">
             Your email address is used only for account verification and
             essential account messages.
