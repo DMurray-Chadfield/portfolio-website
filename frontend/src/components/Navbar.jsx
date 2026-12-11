@@ -23,7 +23,10 @@ function Navbar() {
             <Link to="/kitchen/inventory">Kitchen</Link>
           )}
           {user === null ? (
-            <Link to="/login">Login</Link>
+            <>
+              <Link to="/login">Login</Link>
+              <Link to="/signup">Sign up</Link>
+            </>
           ) : (
             <>
               <Link to="/profile">Profile</Link>

@@ -29,9 +29,12 @@ import io.ktor.server.sessions.maxAge
 import io.ktor.server.sessions.sessions
 import io.ktor.server.sessions.set
 import io.ktor.util.hex
+import kotlinbook.account.AccountService
+import kotlinbook.account.createEmailSender
 import kotlinbook.db.getUser
 import kotlinbook.db.mapFromRow
 import kotlinbook.domain.User
+import kotlinbook.web.accountRoutes
 import kotlinbook.web.canAccessKitchen
 import kotlinbook.web.html.AppLayout
 import kotlinbook.web.kitchenRoutes
@@ -71,7 +74,15 @@ private data class LoginApiBody(
     val password: String? = null
 )
 
-fun Application.createKtorApplication(webappConfig: WebappConfig, dataSource: DataSource) {
+fun Application.createKtorApplication(
+    webappConfig: WebappConfig,
+    dataSource: DataSource,
+    accountService: AccountService = AccountService(
+        dataSource,
+        createEmailSender(webappConfig),
+        webappConfig
+    )
+) {
     install(StatusPages) {
         exception<Throwable> { call, cause ->
             log.error("An unknown error occurred", cause)
@@ -189,7 +200,7 @@ fun Application.createKtorApplication(webappConfig: WebappConfig, dataSource: Da
                     statusCode = 400
                 )
             }
-            val email = input.email?.trim()
+            val email = input.email?.let(::normalizeAccountEmail)
             val password = input.password
 
             if (email.isNullOrBlank() || password.isNullOrBlank()) {
@@ -201,28 +212,39 @@ fun Application.createKtorApplication(webappConfig: WebappConfig, dataSource: Da
                     statusCode = 400
                 )
             } else {
-                val userId = authenticateUser(
+                when (val result = authenticateUser(
                     dbSess,
                     email,
                     password
-                )
-
-                if (userId == null) {
-                    JsonWebResponse(
-                        mapOf(
-                            "success" to false,
-                            "error" to "Invalid credentials"
-                        ),
-                        statusCode = 401
-                    )
-                } else {
-                    call.sessions.set(UserSession(userId = userId))
-                    JsonWebResponse(
-                        mapOf(
-                            "success" to true,
-                            "userId" to userId
+                )) {
+                    is AuthenticationResult.Success -> {
+                        call.sessions.set(
+                            UserSession(userId = result.userId)
                         )
-                    )
+                        JsonWebResponse(
+                            mapOf(
+                                "success" to true,
+                                "userId" to result.userId
+                            )
+                        )
+                    }
+                    AuthenticationResult.EmailNotVerified ->
+                        JsonWebResponse(
+                            mapOf(
+                                "success" to false,
+                                "error" to "Email is not verified",
+                                "code" to "EMAIL_NOT_VERIFIED"
+                            ),
+                            statusCode = 403
+                        )
+                    AuthenticationResult.InvalidCredentials ->
+                        JsonWebResponse(
+                            mapOf(
+                                "success" to false,
+                                "error" to "Invalid credentials"
+                            ),
+                            statusCode = 401
+                        )
                 }
             }
         })
@@ -239,7 +261,7 @@ fun Application.createKtorApplication(webappConfig: WebappConfig, dataSource: Da
                 )
             } else {
                 val user = getUser(dbSess, userSession.userId)
-                if (user == null) {
+                if (user == null || user.emailVerifiedAt == null) {
                     call.sessions.clear<UserSession>()
                     JsonWebResponse(
                         mapOf(
@@ -270,6 +292,8 @@ fun Application.createKtorApplication(webappConfig: WebappConfig, dataSource: Da
         })
 
         kitchenRoutes(webappConfig, dataSource)
+
+        accountRoutes(accountService)
 
         singlePageApplication {
             if (webappConfig.useFileSystemAssets) {
@@ -318,16 +342,18 @@ fun Application.setUpKtorCookieSecurity(
         post("/login") {
             sessionOf(dataSource).use { dbSess ->
                 val params = call.receiveParameters()
-                val userId = authenticateUser(
+                val result = authenticateUser(
                     dbSess,
                     params["username"]!!,
                     params["password"]!!
                 )
 
-                if (userId == null) {
+                if (result !is AuthenticationResult.Success) {
                     call.respondRedirect("/legacy-login")
                 } else {
-                    call.sessions.set(UserSession(userId = userId))
+                    call.sessions.set(
+                        UserSession(userId = result.userId)
+                    )
                     call.respondRedirect("/secret")
                 }
             }
@@ -336,21 +362,32 @@ fun Application.setUpKtorCookieSecurity(
         authenticate("auth-session") {
             get("/secret", webResponseDb(dataSource) { dbSess ->
                 val userSession = call.principal<UserSession>()!!
-                val user = getUser(dbSess, userSession.userId)!!
+                val user = getUser(dbSess, userSession.userId)
 
-                HtmlWebResponse(
-                    AppLayout("Welcome, ${user.email}").apply {
-                        pageBody {
-                            h1 {
-                                +"Hello there, ${user.email}"
-                            }
-                            p { +"You're logged in." }
-                            p {
-                                a(href = "/logout") { +"Log out" }
+                if (user == null || user.emailVerifiedAt == null) {
+                    call.sessions.clear<UserSession>()
+                    TextWebResponse(
+                        body = "",
+                        statusCode = HttpStatusCode.Found.value,
+                        headers = mapOf(
+                            "Location" to listOf("/legacy-login")
+                        )
+                    )
+                } else {
+                    HtmlWebResponse(
+                        AppLayout("Welcome, ${user.email}").apply {
+                            pageBody {
+                                h1 {
+                                    +"Hello there, ${user.email}"
+                                }
+                                p { +"You're logged in." }
+                                p {
+                                    a(href = "/logout") { +"Log out" }
+                                }
                             }
                         }
-                    }
-                )
+                    )
+                }
             })
         }
 

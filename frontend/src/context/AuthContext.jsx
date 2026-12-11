@@ -48,7 +48,8 @@ export function AuthProvider({ children }) {
       if (!response.ok || payload.success !== true) {
         return {
           success: false,
-          error: payload.error ?? `Request failed (${response.status})`
+          error: payload.error ?? `Request failed (${response.status})`,
+          code: payload.code ?? null
         }
       }
       await refreshSession()

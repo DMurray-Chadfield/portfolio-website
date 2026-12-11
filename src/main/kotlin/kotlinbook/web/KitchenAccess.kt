@@ -34,7 +34,7 @@ fun kitchenWebResponseDb(
             unauthorizedResponse()
         } else {
             val user = getUser(dbSess, userSession.userId)
-            if (user == null) {
+            if (user == null || user.emailVerifiedAt == null) {
                 call.sessions.clear<UserSession>()
                 unauthorizedResponse()
             } else if (!config.canAccessKitchen(user.email)) {
@@ -59,7 +59,7 @@ fun kitchenWebResponseTx(
             unauthorizedResponse()
         } else {
             val user = getUser(txSess, userSession.userId)
-            if (user == null) {
+            if (user == null || user.emailVerifiedAt == null) {
                 call.sessions.clear<UserSession>()
                 unauthorizedResponse()
             } else if (!config.canAccessKitchen(user.email)) {

@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom"
+import Footer from "./components/Footer"
 import Navbar from "./components/Navbar"
 import ProtectedRoute from "./components/ProtectedRoute"
 import { GurpsCharacterProvider } from "./context/GurpsCharacterContext"
@@ -6,6 +7,11 @@ import { KitchenProvider } from "./context/KitchenContext"
 import LandingPage from "./pages/LandingPage"
 import LoginPage from "./pages/LoginPage"
 import ProfilePage from "./pages/ProfilePage"
+import ResendVerificationPage from "./pages/ResendVerificationPage"
+import SignupPage from "./pages/SignupPage"
+import VerifyEmailPage from "./pages/VerifyEmailPage"
+import PrivacyPage from "./pages/PrivacyPage"
+import TermsPage from "./pages/TermsPage"
 import RoyalTreePage from "./pages/royalTree/RoyalTreePage"
 import GurpsCreatorPage from "./pages/gurps/GurpsCreatorPage"
 import KitchenLayout from "./pages/kitchen/KitchenLayout"
@@ -26,6 +32,12 @@ function App() {
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/signup" element={<SignupPage />} />
+          <Route
+            path="/resend-verification"
+            element={<ResendVerificationPage />}
+          />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route
             path="/profile"
             element={
@@ -60,9 +72,12 @@ function App() {
             <Route path="history/:listId" element={<ShoppingListDetailPage />} />
             <Route path="print/:listId" element={<KitchenPrintPage />} />
           </Route>
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/terms" element={<TermsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
+      <Footer />
     </div>
   )
 }

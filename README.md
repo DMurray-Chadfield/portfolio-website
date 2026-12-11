@@ -96,6 +96,13 @@ safe to commit because it only contains placeholders.
 | `KOTLINBOOK_COOKIE_SIGNING_KEY` | Yes | Hex-encoded session cookie signing key (32 bytes). |
 | `KOTLINBOOK_REMEMBER_ME_KEY` | Yes | Hex-encoded remember-me key. |
 | `KOTLINBOOK_KITCHEN_WHITELIST` | Yes | Comma-separated email addresses allowed to use the Kitchen section. |
+| `KOTLINBOOK_PUBLIC_BASE_URL` | Yes | Public origin of the deployed site (scheme + host, no trailing slash), e.g. `https://www.example.com`. Used to build the verification links in account emails. |
+| `KOTLINBOOK_EMAIL_FROM` | Yes | From-address for account emails, e.g. `no-reply@example.com`. |
+| `KOTLINBOOK_SMTP_HOST` | Yes | SMTP server hostname used for account email delivery in production. |
+| `KOTLINBOOK_SMTP_PORT` | Yes | SMTP port, e.g. `587`. |
+| `KOTLINBOOK_SMTP_USERNAME` | Yes | SMTP username. The variable must be present in the environment, but its value may be empty for unauthenticated relays. |
+| `KOTLINBOOK_SMTP_PASSWORD` | Yes | SMTP password; must be non-empty whenever `KOTLINBOOK_SMTP_USERNAME` is non-empty (may be empty otherwise). |
+| `KOTLINBOOK_SMTP_STARTTLS` | Yes | `true` or `false`; when `true`, STARTTLS is required for the SMTP connection. |
 
 `KOTLINBOOK_KITCHEN_WHITELIST` is required: production startup fails when it is
 unset. It is a comma-separated list of email addresses; each entry is trimmed of
@@ -111,6 +118,63 @@ openssl rand -hex 16   # KOTLINBOOK_COOKIE_ENCRYPTION_KEY
 openssl rand -hex 32   # KOTLINBOOK_COOKIE_SIGNING_KEY
 openssl rand -hex 32   # KOTLINBOOK_REMEMBER_ME_KEY
 ```
+
+#### Build-Time Frontend Values (VITE_PRIVACY_*)
+
+The three `VITE_PRIVACY_*` values are **build-time only**, unlike the runtime
+variables above. They are baked into the JavaScript bundle when the frontend is
+built, so they must be set before `npm run build` / `./gradlew shadowJar`:
+
+```bash
+cd frontend && npm run build     # frontend bundle
+./gradlew shadowJar              # production JAR (builds the frontend too)
+```
+
+The Docker image only carries the already-built bundle — the Dockerfile copies
+the prebuilt JAR and does not build the frontend. Supplying them only to
+`docker run` cannot change an already-built bundle — a rebuild is required.
+Never put real secrets in `VITE_` values: everything in a `VITE_` variable is
+readable by every visitor.
+
+| Variable | Required | Description |
+|----------|:--------:|-------------|
+| `VITE_PRIVACY_CONTACT_EMAIL` | Yes (for launch) | Privacy/deletion contact shown on `/privacy` and `/terms`. |
+| `VITE_PRIVACY_HOSTING_PROVIDER` | Yes (for launch) | Hosting provider display name disclosed on `/privacy`. |
+| `VITE_PRIVACY_EMAIL_PROVIDER` | Yes (for launch) | Email (SMTP) provider display name disclosed on `/privacy`. |
+
+These values are displayed as operator-supplied legal details and are never
+fabricated. An empty value renders a visible `Not configured` placeholder on
+the legal pages; `Not configured` is a launch blocker, not acceptable public
+copy. Public launch also requires operator approval of the final legal wording
+on `/privacy` and `/terms` — the baseline copy in this repository is not
+jurisdiction-specific certification or legal advice.
+
+#### Account Email Delivery
+
+Account emails (verification links and account notices) are delivered by
+`EmailSender` with two modes (`emailDelivery` in `app*.conf`):
+
+- **Local development** (`KOTLINBOOK_ENV=local`): the default `log` mode uses
+  `LogEmailSender`, which prints each account email — subject, body, and the
+  verification link — to the server log. Workflow: sign up with a unique test
+  email, read the verification link out of the log output of `./gradlew run`,
+  open it (or `POST /api/verify-email` with its token), then sign in. Never use
+  the log sender in production: it does not deliver mail.
+- **Production** (`KOTLINBOOK_ENV=production`): `smtp` mode sends through the
+  configured SMTP server and **fails fast at startup** when the SMTP/public
+  base URL configuration (`KOTLINBOOK_PUBLIC_BASE_URL`, `KOTLINBOOK_EMAIL_FROM`,
+  `KOTLINBOOK_SMTP_*`) is missing or invalid. Every `KOTLINBOOK_SMTP_*`
+  variable must be present in the environment: `KOTLINBOOK_SMTP_USERNAME` may
+  be empty for unauthenticated relays (and its password may then be empty too),
+  but a non-empty username with a blank `KOTLINBOOK_SMTP_PASSWORD` is rejected
+  at startup.
+
+Delivery is synchronous after the database commit without a queue or outbox.
+Delivery failures are recoverable through the resend endpoint and produce the
+same generic public response as success. A durable email queue is a future
+reliability improvement, not part of this release. Verification links are valid
+for 24 hours, and resends are rate-limited by a 60-second per-account cooldown
+plus the edge limits below.
 
 The file can be passed to Docker and the helper scripts:
 
@@ -225,6 +289,105 @@ Alternatively, you can use the provided helper script:
 ```bash
 ./run_docker.sh .env
 ```
+
+## Operations
+
+### Account Migration (V6) Rollout Checklist
+
+Migration `V6__add_account_verification` normalizes legacy emails (lowercase,
+trimmed) and adds email verification. It **fails rather than merging accounts**
+if two legacy rows normalize to the same email, so complete this checklist on a
+backup and on staging before production rollout:
+
+1. **Pre-V6 normalized-email collision query** — run against the production
+   database *before* applying V6. It must return **no rows**:
+
+   ```sql
+   SELECT LOWER(TRIM(email)), COUNT(*)
+   FROM user_t
+   GROUP BY LOWER(TRIM(email))
+   HAVING COUNT(*) > 1;
+   ```
+
+   If it returns rows, resolve the collisions manually (rename/merge the
+   duplicate accounts with the account owners) before migrating.
+2. **Take the required database backup**, then apply the migration to a
+   staging copy first and exercise signup, verification, and login there.
+3. **Confirm legacy accounts are marked verified** — V6 stamps existing rows
+   with `email_verified_at = now()`, so immediately after the migration this
+   must return `0`:
+
+   ```sql
+   SELECT COUNT(*) FROM user_t WHERE email_verified_at IS NULL;
+   ```
+
+   (Accounts created after the rollout are `NULL` until they verify by design.)
+
+### HTTPS and Edge Rate Limits
+
+Public deployment **requires HTTPS** at the actual reverse proxy or platform in
+front of the app (set `KOTLINBOOK_PUBLIC_BASE_URL` to the `https://` origin).
+This repository does not configure a reverse proxy — the operator must enforce
+HTTPS and the limits below at the proxy or platform that terminates TLS.
+
+Recommended per-IP edge rate limits (per client IP address):
+
+| Endpoint | Limit |
+|----------|-------|
+| `POST /api/signup` | 5 requests / 15 minutes / IP |
+| `POST /api/resend-verification` | 5 requests / 15 minutes / IP |
+| `POST /api/login` | 10 requests / 5 minutes / IP |
+| `POST /api/verify-email` | 20 requests / 15 minutes / IP |
+
+On top of the edge limits, the application enforces a 60-second per-account
+cooldown between verification emails.
+
+### Manual Account Deletion Runbook
+
+There is no self-service account deletion; the operator performs deletions
+manually:
+
+1. **Verify control of the account email.** Send a confirmation request to the
+   address on the account and require the requester to respond from that same
+   address (or complete a one-time verification link sent to it). Do not delete
+   an account based on a request from a different address.
+2. **Take the required database backup** and note its retention deadline.
+3. **Capture the account's numeric id** before deleting anything:
+
+   ```sql
+   SELECT id FROM user_t WHERE email = LOWER(TRIM('user@example.com'));
+   ```
+
+   Note the returned value as `<captured id>`; the confirmation checks below
+   need it because the user row itself is gone after the deletion.
+4. **Delete the normalized user row in a transaction** (emails are stored
+   lowercase and trimmed):
+
+   ```sql
+   BEGIN;
+   DELETE FROM user_t WHERE email = LOWER(TRIM('user@example.com'));
+   COMMIT;
+   ```
+
+   Related rows clean up automatically: `email_verification_token_t.user_id` is
+   `ON DELETE CASCADE` (all verification tokens for the account are removed),
+   and the Kitchen tables' `created_by`/`updated_by` actor references are
+   `ON DELETE SET NULL` (shared content is kept with the author reference
+   cleared).
+5. **Confirm the deletion** using the id captured in step 3 (query
+   `email_verification_token_t` directly by `user_id`; do not join back to the
+   deleted `user_t` row):
+
+   ```sql
+   SELECT COUNT(*) FROM user_t WHERE email = LOWER(TRIM('user@example.com'));
+   SELECT COUNT(*) FROM email_verification_token_t WHERE user_id = <captured id>;
+   ```
+
+   Both must return `0`.
+6. **Apply the backup-retention policy.** The backup taken in step 2 (and any
+   older backups) still contains the deleted data; retain it only as long as
+   the documented backup-retention policy requires, then let it rotate out and
+   record the deletion date.
 
 ## Testing
 

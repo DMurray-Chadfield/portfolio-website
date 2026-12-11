@@ -18,6 +18,21 @@ function renderPage(user) {
   )
 }
 
+describe("LandingPage anonymous action", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it("offers account creation as the anonymous primary action", () => {
+    renderPage(null)
+
+    expect(screen.getByRole("link", { name: "Create account" })).toHaveAttribute(
+      "href",
+      "/signup"
+    )
+  })
+})
+
 describe("LandingPage Kitchen tool", () => {
   beforeEach(() => {
     vi.clearAllMocks()

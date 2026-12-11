@@ -16,8 +16,8 @@ function LandingPage() {
           </p>
           <div className="actions">
             {user === null ? (
-              <Link className="primary-action" to="/login">
-                Go to Login
+              <Link className="primary-action" to="/signup">
+                Create account
               </Link>
             ) : (
               <Link className="primary-action" to="/profile">
