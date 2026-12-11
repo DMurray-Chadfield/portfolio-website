@@ -14,6 +14,10 @@ jobs:
   build-and-push:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    env:
+      VITE_PRIVACY_CONTACT_EMAIL: ${{ vars.VITE_PRIVACY_CONTACT_EMAIL }}
+      VITE_PRIVACY_HOSTING_PROVIDER: ${{ vars.VITE_PRIVACY_HOSTING_PROVIDER }}
+      VITE_PRIVACY_EMAIL_PROVIDER: ${{ vars.VITE_PRIVACY_EMAIL_PROVIDER }}
 
     steps:
       - name: Checkout workflow run commit
