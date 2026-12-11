@@ -12,6 +12,7 @@ import io.ktor.server.auth.principal
 import io.ktor.server.auth.session
 import io.ktor.server.html.respondHtml
 import io.ktor.server.http.content.singlePageApplication
+import io.ktor.server.plugins.forwardedheaders.XForwardedHeaders
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.receiveParameters
 import io.ktor.server.request.receiveText
@@ -305,6 +306,15 @@ fun Application.createKtorApplication(
             defaultPage = "index.html"
         }
     }
+}
+
+fun Application.configureWebapp(
+    webappConfig: WebappConfig,
+    dataSource: DataSource
+) {
+    install(XForwardedHeaders)
+    setUpKtorCookieSecurity(webappConfig, dataSource)
+    createKtorApplication(webappConfig, dataSource)
 }
 
 fun Application.setUpKtorCookieSecurity(
