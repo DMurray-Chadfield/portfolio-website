@@ -8,12 +8,17 @@ import kotlinbook.db.findUserByEmail
 import kotlinbook.db.mapFromRow
 import kotlinbook.domain.EmailVerificationToken
 import kotlinbook.domain.PasswordResetToken
+import kotlinbook.domain.ResetPasswordResult
 import kotlinbook.util.FakeEmailSender
 import kotlinbook.util.testAppConfig
 import kotlinbook.util.testDataSource
 import kotliquery.queryOf
 import kotliquery.sessionOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import java.sql.Timestamp
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -21,6 +26,8 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.util.UUID
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -197,6 +204,308 @@ class PasswordResetServiceTest {
         }
     }
 
+    @Test
+    fun validResetUpdatesPasswordAndDeletesAllUserTokens() {
+        val service = accountService()
+        val email = uniqueEmail("complete")
+        val oldPassword = "original-secret-password"
+        val newPassword = "replacement-secret-password"
+        seedUser(
+            email,
+            oldPassword,
+            verifiedAt = FixedResetInstant.atZone(ZoneOffset.UTC)
+        )
+        val userId = assertNotNull(findUser(email)).id!!
+        setUpdatedAt(userId, FixedResetInstant.minusSeconds(3600))
+        val before = assertNotNull(findUser(email))
+
+        requestReset(service, email)
+        clock.advanceBy(Duration.ofSeconds(60))
+        requestReset(service, email)
+        assertEquals(2, tokenRows(userId).size)
+        val rawToken = emailSender.rawTokens().first()
+
+        assertEquals(
+            ResetPasswordResult.Reset,
+            reset(service, rawToken, newPassword)
+        )
+
+        val after = assertNotNull(findUser(email))
+        val storedHash = assertNotNull(after.passwordHash).array().copyOf()
+        assertTrue(
+            bcryptVerifier.verify(
+                newPassword.toByteArray(Charsets.UTF_8),
+                storedHash
+            ).verified
+        )
+        assertFalse(
+            bcryptVerifier.verify(
+                oldPassword.toByteArray(Charsets.UTF_8),
+                storedHash
+            ).verified
+        )
+        assertTrue(tokenRows(userId).isEmpty())
+        assertEquals(
+            FixedResetInstant.plusSeconds(60),
+            after.updatedAt?.toInstant()
+        )
+        assertEquals(before.sessionVersion, 0L)
+        assertEquals(1L, after.sessionVersion)
+    }
+
+    @Test
+    fun resetRejectsMalformedUnknownExpiredAndReusedTokensWithoutChangingPassword() {
+        val service = accountService()
+        val email = uniqueEmail("reject")
+        val oldPassword = "original-secret-password"
+        val newPassword = "replacement-secret-password"
+        seedUser(
+            email,
+            oldPassword,
+            verifiedAt = FixedResetInstant.atZone(ZoneOffset.UTC)
+        )
+        val userId = assertNotNull(findUser(email)).id!!
+        val initial = assertNotNull(findUser(email))
+        val initialHash =
+            assertNotNull(initial.passwordHash).array().copyOf()
+
+        fun assertUnchanged() {
+            val user = assertNotNull(findUser(email))
+            val storedHash =
+                assertNotNull(user.passwordHash).array().copyOf()
+            assertTrue(initialHash.contentEquals(storedHash))
+            assertEquals(initial.sessionVersion, user.sessionVersion)
+            assertEquals(
+                initial.updatedAt?.toInstant(),
+                user.updatedAt?.toInstant()
+            )
+            assertTrue(
+                bcryptVerifier.verify(
+                    oldPassword.toByteArray(Charsets.UTF_8),
+                    storedHash
+                ).verified
+            )
+        }
+
+        listOf(
+            "",
+            "not-a-token",
+            "0".repeat(63),
+            "0".repeat(65),
+            "A".repeat(64),
+            "g".repeat(64)
+        ).forEach { rawToken ->
+            assertEquals(
+                ResetPasswordResult.InvalidOrExpired,
+                reset(service, rawToken, newPassword),
+                "token '$rawToken' should be rejected"
+            )
+            assertUnchanged()
+        }
+
+        assertEquals(
+            ResetPasswordResult.InvalidOrExpired,
+            reset(service, "0".repeat(64), newPassword)
+        )
+        assertUnchanged()
+
+        requestReset(service, email)
+        val expiredRawToken = emailSender.rawTokens().single()
+        clock.advanceBy(Duration.ofHours(1).plusSeconds(1))
+        assertEquals(
+            ResetPasswordResult.InvalidOrExpired,
+            reset(service, expiredRawToken, newPassword)
+        )
+        assertUnchanged()
+
+        requestReset(service, email)
+        val rawToken = emailSender.rawTokens().last()
+        assertEquals(
+            ResetPasswordResult.Reset,
+            reset(service, rawToken, newPassword)
+        )
+        val afterReset = assertNotNull(findUser(email))
+        val resetHash =
+            assertNotNull(afterReset.passwordHash).array().copyOf()
+        assertTrue(
+            bcryptVerifier.verify(
+                newPassword.toByteArray(Charsets.UTF_8),
+                resetHash
+            ).verified
+        )
+
+        assertEquals(
+            ResetPasswordResult.InvalidOrExpired,
+            reset(service, rawToken, "another-valid-password")
+        )
+        val afterReuse = assertNotNull(findUser(email))
+        assertTrue(
+            resetHash.contentEquals(
+                assertNotNull(afterReuse.passwordHash).array().copyOf()
+            )
+        )
+        assertEquals(
+            afterReset.sessionVersion,
+            afterReuse.sessionVersion
+        )
+        assertEquals(
+            afterReset.updatedAt?.toInstant(),
+            afterReuse.updatedAt?.toInstant()
+        )
+        assertTrue(tokenRows(userId).isEmpty())
+    }
+
+    @Test
+    fun concurrentPasswordResetSucceedsOnce() {
+        val service = accountService()
+        val oldPassword = "original-secret-password"
+        val newPassword = "replacement-secret-password"
+        repeat(4) { round ->
+            val email = uniqueEmail("reset-race-$round")
+            seedUser(
+                email,
+                oldPassword,
+                verifiedAt = FixedResetInstant.atZone(ZoneOffset.UTC)
+            )
+            requestReset(service, email)
+            val rawToken = emailSender.rawTokens().last()
+            val barrier = CyclicBarrier(2)
+
+            val results = runBlocking {
+                listOf(
+                    async(Dispatchers.IO) {
+                        barrier.await(10, TimeUnit.SECONDS)
+                        service.resetPassword(rawToken, newPassword)
+                    },
+                    async(Dispatchers.IO) {
+                        barrier.await(10, TimeUnit.SECONDS)
+                        service.resetPassword(rawToken, newPassword)
+                    }
+                ).awaitAll()
+            }
+
+            assertEquals(
+                1,
+                results.count { it == ResetPasswordResult.Reset },
+                "round $round"
+            )
+            assertEquals(
+                1,
+                results.count {
+                    it == ResetPasswordResult.InvalidOrExpired
+                },
+                "round $round"
+            )
+            val user = assertNotNull(findUser(email))
+            assertTrue(
+                bcryptVerifier.verify(
+                    newPassword.toByteArray(Charsets.UTF_8),
+                    assertNotNull(user.passwordHash).array()
+                ).verified,
+                "round $round"
+            )
+            assertEquals(1L, user.sessionVersion, "round $round")
+            assertTrue(
+                tokenRows(assertNotNull(user.id)).isEmpty(),
+                "round $round"
+            )
+        }
+    }
+
+    @Test
+    fun resetPasswordValidationUsesUtf8Boundaries() {
+        val service = accountService()
+        val sevenBytes = "a".repeat(5) + "é"
+        val eightBytes = "a".repeat(6) + "é"
+        val seventyTwoBytes = "a".repeat(70) + "é"
+        val seventyThreeBytes = "a".repeat(71) + "é"
+        assertEquals(7, sevenBytes.toByteArray(Charsets.UTF_8).size)
+        assertEquals(8, eightBytes.toByteArray(Charsets.UTF_8).size)
+        assertEquals(
+            72,
+            seventyTwoBytes.toByteArray(Charsets.UTF_8).size
+        )
+        assertEquals(
+            73,
+            seventyThreeBytes.toByteArray(Charsets.UTF_8).size
+        )
+
+        val email = uniqueEmail("utf8-eight")
+        val oldPassword = "original-secret-password"
+        seedUser(
+            email,
+            oldPassword,
+            verifiedAt = FixedResetInstant.atZone(ZoneOffset.UTC)
+        )
+        val userId = assertNotNull(findUser(email)).id!!
+        requestReset(service, email)
+        val rawToken = emailSender.rawTokens().single()
+
+        listOf(sevenBytes, seventyThreeBytes).forEach { invalid ->
+            when (val result = reset(service, rawToken, invalid)) {
+                is ResetPasswordResult.Invalid -> assertEquals(
+                    "Password must be 8 to 72 bytes",
+                    result.error
+                )
+                else -> error("Expected invalid password, got $result")
+            }
+        }
+        assertEquals(1, tokenRows(userId).size)
+        assertTrue(
+            bcryptVerifier.verify(
+                oldPassword.toByteArray(Charsets.UTF_8),
+                assertNotNull(findUser(email)).passwordHash!!.array()
+            ).verified
+        )
+
+        assertEquals(
+            ResetPasswordResult.InvalidOrExpired,
+            reset(service, "0".repeat(64), eightBytes)
+        )
+        assertEquals(
+            ResetPasswordResult.InvalidOrExpired,
+            reset(service, "not-a-token", seventyTwoBytes)
+        )
+        assertEquals(1, tokenRows(userId).size)
+        assertTrue(
+            bcryptVerifier.verify(
+                oldPassword.toByteArray(Charsets.UTF_8),
+                assertNotNull(findUser(email)).passwordHash!!.array()
+            ).verified
+        )
+
+        assertEquals(
+            ResetPasswordResult.Reset,
+            reset(service, rawToken, eightBytes)
+        )
+        assertTrue(
+            bcryptVerifier.verify(
+                eightBytes.toByteArray(Charsets.UTF_8),
+                assertNotNull(findUser(email)).passwordHash!!.array()
+            ).verified
+        )
+
+        val secondEmail = uniqueEmail("utf8-seventy-two")
+        seedUser(
+            secondEmail,
+            oldPassword,
+            verifiedAt = FixedResetInstant.atZone(ZoneOffset.UTC)
+        )
+        emailSender.clear()
+        requestReset(service, secondEmail)
+        val secondToken = emailSender.rawTokens().single()
+        assertEquals(
+            ResetPasswordResult.Reset,
+            reset(service, secondToken, seventyTwoBytes)
+        )
+        assertTrue(
+            bcryptVerifier.verify(
+                seventyTwoBytes.toByteArray(Charsets.UTF_8),
+                assertNotNull(findUser(secondEmail)).passwordHash!!.array()
+            ).verified
+        )
+    }
+
     private fun accountService() = AccountService(
         testDataSource,
         emailSender,
@@ -206,6 +515,26 @@ class PasswordResetServiceTest {
 
     private fun requestReset(service: AccountService, email: String) {
         runBlocking { service.requestPasswordReset(email) }
+    }
+
+    private fun reset(
+        service: AccountService,
+        rawToken: String,
+        password: String?
+    ): ResetPasswordResult = runBlocking {
+        service.resetPassword(rawToken, password)
+    }
+
+    private fun setUpdatedAt(userId: Long, instant: Instant) {
+        sessionOf(testDataSource).use { dbSess ->
+            dbSess.update(
+                queryOf(
+                    "UPDATE user_t SET updated_at = ? WHERE id = ?",
+                    Timestamp.from(instant),
+                    userId
+                )
+            )
+        }
     }
 
     private fun findUser(email: String) =

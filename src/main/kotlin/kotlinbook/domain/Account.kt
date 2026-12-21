@@ -22,6 +22,12 @@ sealed class VerifyEmailResult {
     object InvalidOrExpired : VerifyEmailResult()
 }
 
+sealed class ResetPasswordResult {
+    object Reset : ResetPasswordResult()
+    object InvalidOrExpired : ResetPasswordResult()
+    data class Invalid(val error: String) : ResetPasswordResult()
+}
+
 private fun Any?.toZonedTimestamp(): ZonedDateTime = when (this) {
     is OffsetDateTime -> this.toZonedDateTime()
     is Timestamp -> this.toInstant().atZone(ZoneOffset.UTC)

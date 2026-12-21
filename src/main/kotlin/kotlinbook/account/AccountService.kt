@@ -1,17 +1,22 @@
 package kotlinbook.account
 
 import kotlinbook.WebappConfig
+import kotlinbook.bcryptHasher
 import kotlinbook.createUser
 import kotlinbook.db.deleteEmailVerificationTokensForUser
 import kotlinbook.db.deleteExpiredEmailVerificationTokens
 import kotlinbook.db.deleteExpiredPasswordResetTokens
+import kotlinbook.db.deletePasswordResetTokensForUser
 import kotlinbook.db.findEmailVerificationTokenByHash
+import kotlinbook.db.findPasswordResetTokenByHash
 import kotlinbook.db.findUserByEmail
 import kotlinbook.db.insertEmailVerificationToken
 import kotlinbook.db.insertPasswordResetToken
 import kotlinbook.db.latestEmailVerificationTokenCreatedAt
 import kotlinbook.db.latestPasswordResetTokenCreatedAt
 import kotlinbook.db.markUserEmailVerified
+import kotlinbook.db.updatePasswordAndIncrementSessionVersion
+import kotlinbook.domain.ResetPasswordResult
 import kotlinbook.domain.SignupInput
 import kotlinbook.domain.SignupResult
 import kotlinbook.domain.User
@@ -148,6 +153,50 @@ class AccountService(
                 deliverVerification(outcome.user, respectCooldown = true)
             is ResetRequestOutcome.Send ->
                 sendPasswordResetEmail(outcome.email, outcome.rawToken)
+        }
+    }
+
+    suspend fun resetPassword(
+        rawToken: String,
+        password: String?
+    ): ResetPasswordResult {
+        val newPassword = validatePassword(password).fold(
+            { return ResetPasswordResult.Invalid(it.error) },
+            { it }
+        )
+        if (!ResetTokenRegex.matches(rawToken)) {
+            return ResetPasswordResult.InvalidOrExpired
+        }
+        val tokenHash = hashAccountToken(rawToken)
+        val now = ZonedDateTime.now(clock)
+        return withContext(Dispatchers.IO) {
+            sessionOf(dataSource).use { dbSess ->
+                dbSess.transaction { tx ->
+                    val token = findPasswordResetTokenByHash(tx, tokenHash)
+                        ?: return@transaction ResetPasswordResult.InvalidOrExpired
+                    if (!token.expiresAt.isAfter(now)) {
+                        deleteExpiredPasswordResetTokens(tx, now)
+                        return@transaction ResetPasswordResult.InvalidOrExpired
+                    }
+                    val passwordHash = bcryptHasher.hash(
+                        10,
+                        newPassword.toByteArray(Charsets.UTF_8)
+                    )
+                    val updated =
+                        updatePasswordAndIncrementSessionVersion(
+                            tx,
+                            token.userId,
+                            passwordHash,
+                            now
+                        )
+                    deletePasswordResetTokensForUser(tx, token.userId)
+                    if (updated == 1) {
+                        ResetPasswordResult.Reset
+                    } else {
+                        ResetPasswordResult.InvalidOrExpired
+                    }
+                }
+            }
         }
     }
 
@@ -320,6 +369,7 @@ class AccountService(
         private val log = LoggerFactory.getLogger(AccountService::class.java)
 
         private val VerificationTokenRegex = Regex("[0-9a-f]{64}")
+        private val ResetTokenRegex = Regex("[0-9a-f]{64}")
 
         private fun isUniqueConstraintViolation(t: Throwable): Boolean =
             generateSequence(t) { it.cause }
