@@ -75,4 +75,9 @@ describe("App account routes", () => {
     const html = renderAt("/forgot-password")
     expect(html).toContain("Forgot password")
   })
+
+  it("renders the reset password route before the catch-all", () => {
+    const html = renderAt("/reset-password")
+    expect(html).toContain("Reset password")
+  })
 })

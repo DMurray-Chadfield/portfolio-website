@@ -46,6 +46,11 @@ function LoginPage() {
             Email verified. You can now log in.
           </p>
         )}
+        {location.state?.passwordReset === true && (
+          <p className="form-status" role="status">
+            Password reset. You can now log in with your new password.
+          </p>
+        )}
         <form onSubmit={handleSubmit} className="login-form">
           <label htmlFor="email">Email</label>
           <input

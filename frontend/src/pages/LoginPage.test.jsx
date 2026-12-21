@@ -121,6 +121,26 @@ describe("LoginPage account navigation", () => {
     ).toBeInTheDocument()
   })
 
+  it("shows the password reset notice from router state", () => {
+    renderLogin({ state: { passwordReset: true } })
+
+    expect(
+      screen.getByText(
+        "Password reset. You can now log in with your new password."
+      )
+    ).toBeInTheDocument()
+  })
+
+  it("does not show account notices without router state", () => {
+    renderLogin()
+
+    expect(
+      screen.queryByText(
+        "Password reset. You can now log in with your new password."
+      )
+    ).not.toBeInTheDocument()
+  })
+
   it("honors nextPath after a successful login", async () => {
     const login = vi.fn().mockResolvedValue({ success: true })
     renderLogin({ login, state: { from: "/gurps" } })

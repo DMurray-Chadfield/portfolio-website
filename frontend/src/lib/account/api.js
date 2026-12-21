@@ -65,3 +65,7 @@ export function resendVerification(email) {
 export function requestPasswordReset(email) {
   return postJson("/api/forgot-password", { email })
 }
+
+export function resetPassword({ token, password }) {
+  return postJson("/api/reset-password", { token, password })
+}

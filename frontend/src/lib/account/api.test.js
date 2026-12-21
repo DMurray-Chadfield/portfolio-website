@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   requestPasswordReset,
   resendVerification,
+  resetPassword,
   signup,
   verifyEmail
 } from "./api"
@@ -154,6 +155,54 @@ describe("account API", () => {
       error: null,
       code: null,
       message: resetMessage
+    })
+  })
+
+  it("posts a password reset with the token and new password", async () => {
+    globalThis.fetch.mockResolvedValue(jsonResponse({ success: true }, 200))
+
+    const result = await resetPassword({
+      token: "token-123",
+      password: "new correct horse"
+    })
+
+    expect(globalThis.fetch).toHaveBeenCalledWith("/api/reset-password", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        token: "token-123",
+        password: "new correct horse"
+      })
+    })
+    expect(result).toEqual({
+      success: true,
+      error: null,
+      code: null,
+      message: null
+    })
+  })
+
+  it("exposes the reset link error for rejected reset tokens", async () => {
+    globalThis.fetch.mockResolvedValue(
+      jsonResponse(
+        { success: false, error: "Reset link is invalid or expired" },
+        400
+      )
+    )
+
+    const result = await resetPassword({
+      token: "token-123",
+      password: "new correct horse"
+    })
+
+    expect(result).toEqual({
+      success: false,
+      error: "Reset link is invalid or expired",
+      code: null,
+      message: null
     })
   })
 

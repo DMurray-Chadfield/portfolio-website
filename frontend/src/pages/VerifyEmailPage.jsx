@@ -1,17 +1,13 @@
 import { useEffect, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import { verifyEmail } from "../lib/account/api"
+import {
+  clearFragment,
+  readFragmentToken,
+  TokenPattern
+} from "../lib/account/token"
 
 const InvalidMessage = "Verification link is invalid or expired"
-const TokenPattern = /^[0-9a-f]{64}$/
-
-function readFragmentToken() {
-  const entry = window.location.hash
-    .replace(/^#/, "")
-    .split("&")
-    .find((part) => part.startsWith("token="))
-  return entry === undefined ? "" : entry.slice("token=".length)
-}
 
 function VerifyEmailPage() {
   const [status, setStatus] = useState("verifying")
@@ -23,11 +19,7 @@ function VerifyEmailPage() {
     startedRef.current = true
 
     tokenRef.current = readFragmentToken()
-    window.history.replaceState(
-      null,
-      "",
-      window.location.pathname + window.location.search
-    )
+    clearFragment()
 
     if (!TokenPattern.test(tokenRef.current)) {
       setStatus("invalid")
