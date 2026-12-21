@@ -4,6 +4,7 @@ import Navbar from "./components/Navbar"
 import ProtectedRoute from "./components/ProtectedRoute"
 import { GurpsCharacterProvider } from "./context/GurpsCharacterContext"
 import { KitchenProvider } from "./context/KitchenContext"
+import ForgotPasswordPage from "./pages/ForgotPasswordPage"
 import LandingPage from "./pages/LandingPage"
 import LoginPage from "./pages/LoginPage"
 import ProfilePage from "./pages/ProfilePage"
@@ -33,6 +34,7 @@ function App() {
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route
             path="/resend-verification"
             element={<ResendVerificationPage />}

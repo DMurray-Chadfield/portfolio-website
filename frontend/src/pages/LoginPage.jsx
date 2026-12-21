@@ -85,6 +85,11 @@ function LoginPage() {
             {isSubmitting ? "Signing in..." : "Sign in"}
           </button>
           <p className="form-note">
+            <Link to="/forgot-password" state={{ email: email.trim() }}>
+              Forgot password?
+            </Link>
+          </p>
+          <p className="form-note">
             Need an account? <Link to="/signup">Create account</Link>
           </p>
         </form>
