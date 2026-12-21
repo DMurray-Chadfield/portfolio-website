@@ -120,6 +120,13 @@ openssl rand -hex 32   # KOTLINBOOK_COOKIE_SIGNING_KEY
 openssl rand -hex 32   # KOTLINBOOK_REMEMBER_ME_KEY
 ```
 
+The file can be passed to Docker and the helper scripts:
+
+```bash
+./create_db.sh .env          # create the PostgreSQL user/database (see Database Setup)
+./run_docker.sh .env         # run the container
+```
+
 #### Build-Time Frontend Values (VITE_PRIVACY_*)
 
 The three `VITE_PRIVACY_*` values are **build-time only**, unlike the runtime
@@ -197,13 +204,6 @@ so every existing account session is rejected; it does not automatically sign
 the user in. Reset emails are rate-limited by a separate 60-second per-account
 cooldown (in addition to the edge limits below). Expired reset tokens are
 cleaned up during later reset requests or reset attempts.
-
-The file can be passed to Docker and the helper scripts:
-
-```bash
-./create_db.sh .env          # create the PostgreSQL user/database (see Database Setup)
-./run_docker.sh .env         # run the container
-```
 
 ### Database Setup
 
