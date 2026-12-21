@@ -11,6 +11,7 @@ import kotlinbook.UserSession
 import kotlinbook.WebappConfig
 import kotlinbook.db.getUser
 import kotlinbook.domain.User
+import kotlinbook.isValidUserSession
 import kotlinbook.web.response.JsonWebResponse
 import kotlinbook.web.response.WebResponse
 import kotliquery.Session
@@ -34,7 +35,7 @@ fun kitchenWebResponseDb(
             unauthorizedResponse()
         } else {
             val user = getUser(dbSess, userSession.userId)
-            if (user == null || user.emailVerifiedAt == null) {
+            if (user == null || !isValidUserSession(userSession, user)) {
                 call.sessions.clear<UserSession>()
                 unauthorizedResponse()
             } else if (!config.canAccessKitchen(user.email)) {
@@ -59,7 +60,7 @@ fun kitchenWebResponseTx(
             unauthorizedResponse()
         } else {
             val user = getUser(txSess, userSession.userId)
-            if (user == null || user.emailVerifiedAt == null) {
+            if (user == null || !isValidUserSession(userSession, user)) {
                 call.sessions.clear<UserSession>()
                 unauthorizedResponse()
             } else if (!config.canAccessKitchen(user.email)) {

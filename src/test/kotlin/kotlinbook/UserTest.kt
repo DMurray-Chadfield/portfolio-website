@@ -154,7 +154,7 @@ class UserTest {
         )
 
         assertEquals(
-            AuthenticationResult.Success(userId),
+            AuthenticationResult.Success(userId, 0),
             authenticateUser(dbSess, "verified@example.com", "1234")
         )
     }

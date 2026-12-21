@@ -310,7 +310,7 @@ class AccountServiceTest {
 
         markEmailVerified(userId)
         assertEquals(
-            AuthenticationResult.Success(userId),
+            AuthenticationResult.Success(userId, 0),
             sessionOf(testDataSource).use {
                 authenticateUser(it, email, password)
             }
