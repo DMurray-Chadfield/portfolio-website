@@ -4,10 +4,13 @@ import kotlinbook.WebappConfig
 import kotlinbook.createUser
 import kotlinbook.db.deleteEmailVerificationTokensForUser
 import kotlinbook.db.deleteExpiredEmailVerificationTokens
+import kotlinbook.db.deleteExpiredPasswordResetTokens
 import kotlinbook.db.findEmailVerificationTokenByHash
 import kotlinbook.db.findUserByEmail
 import kotlinbook.db.insertEmailVerificationToken
+import kotlinbook.db.insertPasswordResetToken
 import kotlinbook.db.latestEmailVerificationTokenCreatedAt
+import kotlinbook.db.latestPasswordResetTokenCreatedAt
 import kotlinbook.db.markUserEmailVerified
 import kotlinbook.domain.SignupInput
 import kotlinbook.domain.SignupResult
@@ -30,6 +33,7 @@ import java.time.ZonedDateTime
 import javax.sql.DataSource
 
 private const val VerificationTokenLifetimeHours = 24L
+private const val PasswordResetTokenLifetimeHours = 1L
 private const val ResendCooldownSeconds = 60L
 
 class AccountService(
@@ -104,6 +108,47 @@ class AccountService(
             return
         }
         deliverVerification(user, respectCooldown = true)
+    }
+
+    suspend fun requestPasswordReset(email: String) {
+        val now = ZonedDateTime.now(clock)
+        val outcome = withContext(Dispatchers.IO) {
+            sessionOf(dataSource, returnGeneratedKey = true).use { dbSess ->
+                dbSess.transaction { tx ->
+                    val user = findUserByEmail(tx, email)
+                        ?: return@transaction ResetRequestOutcome.None
+                    if (user.emailVerifiedAt == null) {
+                        return@transaction ResetRequestOutcome.Unverified(user)
+                    }
+                    deleteExpiredPasswordResetTokens(tx, now)
+                    val userId = requireNotNull(user.id)
+                    val latest = latestPasswordResetTokenCreatedAt(tx, userId)
+                    if (latest != null &&
+                        latest.isAfter(now.minusSeconds(ResendCooldownSeconds))
+                    ) {
+                        ResetRequestOutcome.None
+                    } else {
+                        val rawToken = tokenGenerator()
+                        insertPasswordResetToken(
+                            tx,
+                            userId = userId,
+                            tokenHash = hashAccountToken(rawToken),
+                            createdAt = now,
+                            expiresAt = now.plusHours(PasswordResetTokenLifetimeHours)
+                        )
+                        ResetRequestOutcome.Send(user.email, rawToken)
+                    }
+                }
+            }
+        }
+
+        when (outcome) {
+            ResetRequestOutcome.None -> Unit
+            is ResetRequestOutcome.Unverified ->
+                deliverVerification(outcome.user, respectCooldown = true)
+            is ResetRequestOutcome.Send ->
+                sendPasswordResetEmail(outcome.email, outcome.rawToken)
+        }
     }
 
     internal suspend fun deliverVerification(
@@ -234,6 +279,26 @@ class AccountService(
         )
     }
 
+    private suspend fun sendPasswordResetEmail(to: String, rawToken: String) {
+        deliverEmail(
+            AccountEmail(
+                to = to,
+                subject = "Reset your password",
+                text = """
+                    Hello,
+
+                    We received a request to reset your password. You can choose a new password here:
+
+                    ${config.publicBaseUrl}/reset-password#token=$rawToken
+
+                    The link expires in 1 hour.
+
+                    If you did not request a password reset, you can ignore this message.
+                """.trimIndent()
+            )
+        )
+    }
+
     private suspend fun deliverEmail(message: AccountEmail) {
         try {
             withContext(Dispatchers.IO) {
@@ -269,4 +334,13 @@ class AccountService(
 private sealed class SignupOutcome {
     data class Created(val email: String, val rawToken: String) : SignupOutcome()
     data class Existing(val user: User) : SignupOutcome()
+}
+
+private sealed class ResetRequestOutcome {
+    object None : ResetRequestOutcome()
+    data class Unverified(val user: User) : ResetRequestOutcome()
+    data class Send(
+        val email: String,
+        val rawToken: String
+    ) : ResetRequestOutcome()
 }

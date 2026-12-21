@@ -28,6 +28,10 @@ private data class ResendVerificationApiBody(
     val email: String? = null
 )
 
+private data class ForgotPasswordApiBody(
+    val email: String? = null
+)
+
 fun Route.accountRoutes(accountService: AccountService) {
     post("/api/signup", webResponse {
         val body = parseSignupBody(call.receiveText())
@@ -100,6 +104,25 @@ fun Route.accountRoutes(accountService: AccountService) {
             acceptedResponse()
         }
     })
+
+    post("/api/forgot-password", webResponse {
+        val body = parseForgotPasswordBody(call.receiveText())
+            ?: return@webResponse invalidPayload()
+        val email = body.email
+
+        if (email.isNullOrBlank()) {
+            JsonWebResponse(
+                mapOf(
+                    "success" to false,
+                    "error" to "Email is required"
+                ),
+                statusCode = 422
+            )
+        } else {
+            accountService.requestPasswordReset(email)
+            passwordResetAcceptedResponse()
+        }
+    })
 }
 
 private fun parseSignupBody(raw: String): SignupApiBody? {
@@ -122,6 +145,12 @@ private fun parseVerifyEmailBody(raw: String): VerifyEmailApiBody? {
 private fun parseResendVerificationBody(raw: String): ResendVerificationApiBody? {
     val fields = JsonFields(raw)
     val body = ResendVerificationApiBody(email = fields.stringOrNull("email"))
+    return if (fields.valid) body else null
+}
+
+private fun parseForgotPasswordBody(raw: String): ForgotPasswordApiBody? {
+    val fields = JsonFields(raw)
+    val body = ForgotPasswordApiBody(email = fields.stringOrNull("email"))
     return if (fields.valid) body else null
 }
 
@@ -171,6 +200,15 @@ private fun acceptedResponse() = JsonWebResponse(
         "success" to true,
         "message" to
                 "If the email is eligible, verification instructions will be sent."
+    ),
+    statusCode = 202
+)
+
+private fun passwordResetAcceptedResponse() = JsonWebResponse(
+    mapOf(
+        "success" to true,
+        "message" to
+                "If the email is eligible, account instructions will be sent."
     ),
     statusCode = 202
 )
