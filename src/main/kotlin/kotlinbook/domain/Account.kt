@@ -22,6 +22,14 @@ sealed class VerifyEmailResult {
     object InvalidOrExpired : VerifyEmailResult()
 }
 
+private fun Any?.toZonedTimestamp(): ZonedDateTime = when (this) {
+    is OffsetDateTime -> this.toZonedDateTime()
+    is Timestamp -> this.toInstant().atZone(ZoneOffset.UTC)
+    else -> throw IllegalArgumentException(
+        "Unexpected timestamp type: ${this?.javaClass}"
+    )
+}
+
 data class EmailVerificationToken(
     val id: Long,
     val userId: Long,
@@ -30,20 +38,30 @@ data class EmailVerificationToken(
     val expiresAt: ZonedDateTime
 ) {
     companion object {
-        private fun Any?.toZoned(): ZonedDateTime = when (this) {
-            is OffsetDateTime -> this.toZonedDateTime()
-            is Timestamp -> this.toInstant().atZone(ZoneOffset.UTC)
-            else -> throw IllegalArgumentException(
-                "Unexpected timestamp type: ${this?.javaClass}"
-            )
-        }
-
         fun fromRow(row: Map<String, Any?>) = EmailVerificationToken(
             id = row["id"] as Long,
             userId = row["user_id"] as Long,
             tokenHash = (row["token_hash"] as String).trim(),
-            createdAt = row["created_at"].toZoned(),
-            expiresAt = row["expires_at"].toZoned()
+            createdAt = row["created_at"].toZonedTimestamp(),
+            expiresAt = row["expires_at"].toZonedTimestamp()
+        )
+    }
+}
+
+data class PasswordResetToken(
+    val id: Long,
+    val userId: Long,
+    val tokenHash: String,
+    val createdAt: ZonedDateTime,
+    val expiresAt: ZonedDateTime
+) {
+    companion object {
+        fun fromRow(row: Map<String, Any?>) = PasswordResetToken(
+            id = row["id"] as Long,
+            userId = row["user_id"] as Long,
+            tokenHash = (row["token_hash"] as String).trim(),
+            createdAt = row["created_at"].toZonedTimestamp(),
+            expiresAt = row["expires_at"].toZonedTimestamp()
         )
     }
 }
