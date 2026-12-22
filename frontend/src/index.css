@@ -249,7 +249,7 @@ body {
   background: white;
 }
 
-.login-form button {
+.login-form > button {
   margin-top: 0.7rem;
   border: 0;
   border-radius: 0.75rem;
@@ -261,9 +261,43 @@ body {
   background: linear-gradient(130deg, var(--primary), var(--primary-dark));
 }
 
-.login-form button:disabled {
+.login-form > button:disabled {
   opacity: 0.7;
   cursor: default;
+}
+
+.password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-field input {
+  padding-right: 8.25rem;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 0.35rem;
+  margin: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  padding: 0.45rem 0.65rem;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--primary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.password-toggle:hover {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+.password-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .form-error {

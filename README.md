@@ -16,8 +16,9 @@ A Kotlin web application built with Ktor and Spring Security, now with a React S
 
 ## Features
 
-- React single-page frontend with `/`, `/login`, and `/profile`
+- React single-page frontend with `/`, `/login`, `/profile`, signup, and password-reset flows
 - JSON auth API endpoints for SPA login/session handling
+- Email-verified accounts with single-use, one-hour password reset links and session revocation
 - Legacy server-rendered login flow preserved at `/legacy-login`
 - Encrypted cookie sessions
 - Database migrations with Flyway
@@ -119,6 +120,13 @@ openssl rand -hex 32   # KOTLINBOOK_COOKIE_SIGNING_KEY
 openssl rand -hex 32   # KOTLINBOOK_REMEMBER_ME_KEY
 ```
 
+The file can be passed to Docker and the helper scripts:
+
+```bash
+./create_db.sh .env          # create the PostgreSQL user/database (see Database Setup)
+./run_docker.sh .env         # run the container
+```
+
 #### Build-Time Frontend Values (VITE_PRIVACY_*)
 
 The three `VITE_PRIVACY_*` values are **build-time only**, unlike the runtime
@@ -151,15 +159,19 @@ jurisdiction-specific certification or legal advice.
 
 #### Account Email Delivery
 
-Account emails (verification links and account notices) are delivered by
-`EmailSender` with two modes (`emailDelivery` in `app*.conf`):
+Account emails (verification links, password reset links, and account notices)
+are delivered by `EmailSender` with two modes (`emailDelivery` in `app*.conf`):
 
 - **Local development** (`KOTLINBOOK_ENV=local`): the default `log` mode uses
   `LogEmailSender`, which prints each account email — subject, body, and the
-  verification link — to the server log. Workflow: sign up with a unique test
-  email, read the verification link out of the log output of `./gradlew run`,
-  open it (or `POST /api/verify-email` with its token), then sign in. Never use
-  the log sender in production: it does not deliver mail.
+  verification or reset link — to the server log. Workflow: sign up with a
+  unique test email, read the verification link out of the log output of
+  `./gradlew run`, open it (or `POST /api/verify-email` with its token), then
+  sign in. To test password recovery locally, request a reset for the verified
+  address and read the `Reset your password` message from the same log; open
+  its `/reset-password#token=<64 hex>` link (or `POST /api/reset-password` with
+  the token) and choose a new password. Never use the log sender in production:
+  it does not deliver mail.
 - **Production** (`KOTLINBOOK_ENV=production`): `smtp` mode sends through the
   configured SMTP server and **fails fast at startup** when the SMTP/public
   base URL configuration (`KOTLINBOOK_PUBLIC_BASE_URL`, `KOTLINBOOK_EMAIL_FROM`,
@@ -176,12 +188,22 @@ reliability improvement, not part of this release. Verification links are valid
 for 24 hours, and resends are rate-limited by a 60-second per-account cooldown
 plus the edge limits below.
 
-The file can be passed to Docker and the helper scripts:
+#### Password Reset
 
-```bash
-./create_db.sh .env          # create the PostgreSQL user/database (see Database Setup)
-./run_docker.sh .env         # run the container
-```
+`POST /api/forgot-password` with `{ "email": "..." }` returns the same HTTP 202
+generic response whether the address is unknown, unverified, or verified. For a
+verified account it sends a `Reset your password` email containing a
+`/reset-password#token=<64 hex>` link; an unverified account receives the
+existing verification instructions instead, and an unknown address receives no
+email.
+
+Reset tokens are stored only as SHA-256 hashes, expire after **1 hour**, and are
+**single-use**. A successful reset deletes all reset tokens for the account,
+updates the BCrypt password hash, and increments the account's session version
+so every existing account session is rejected; it does not automatically sign
+the user in. Reset emails are rate-limited by a separate 60-second per-account
+cooldown (in addition to the edge limits below). Expired reset tokens are
+cleaned up during later reset requests or reset attempts.
 
 ### Database Setup
 
@@ -338,9 +360,12 @@ Recommended per-IP edge rate limits (per client IP address):
 | `POST /api/resend-verification` | 5 requests / 15 minutes / IP |
 | `POST /api/login` | 10 requests / 5 minutes / IP |
 | `POST /api/verify-email` | 20 requests / 15 minutes / IP |
+| `POST /api/forgot-password` | 5 requests / 15 minutes / IP |
+| `POST /api/reset-password` | 20 requests / 15 minutes / IP |
 
 On top of the edge limits, the application enforces a 60-second per-account
-cooldown between verification emails.
+cooldown between verification emails and a separate 60-second per-account
+cooldown between password-reset emails.
 
 ### Manual Account Deletion Runbook
 
@@ -369,21 +394,22 @@ manually:
    COMMIT;
    ```
 
-   Related rows clean up automatically: `email_verification_token_t.user_id` is
-   `ON DELETE CASCADE` (all verification tokens for the account are removed),
-   and the Kitchen tables' `created_by`/`updated_by` actor references are
-   `ON DELETE SET NULL` (shared content is kept with the author reference
-   cleared).
+   Related rows clean up automatically: `email_verification_token_t.user_id` and
+   `password_reset_token_t.user_id` are `ON DELETE CASCADE` (all verification
+   and password-reset tokens for the account are removed), and the Kitchen
+   tables' `created_by`/`updated_by` actor references are `ON DELETE SET NULL`
+   (shared content is kept with the author reference cleared).
 5. **Confirm the deletion** using the id captured in step 3 (query
-   `email_verification_token_t` directly by `user_id`; do not join back to the
-   deleted `user_t` row):
+   `email_verification_token_t` and `password_reset_token_t` directly by
+   `user_id`; do not join back to the deleted `user_t` row):
 
    ```sql
    SELECT COUNT(*) FROM user_t WHERE email = LOWER(TRIM('user@example.com'));
    SELECT COUNT(*) FROM email_verification_token_t WHERE user_id = <captured id>;
+   SELECT COUNT(*) FROM password_reset_token_t WHERE user_id = <captured id>;
    ```
 
-   Both must return `0`.
+   All three must return `0`.
 6. **Apply the backup-retention policy.** The backup taken in step 2 (and any
    older backups) still contains the deleted data; retain it only as long as
    the documented backup-retention policy requires, then let it rotate out and
@@ -459,6 +485,11 @@ src/
 | GET | `/html_webresponse_test` | No | Renders an HTML page using the app layout |
 | GET | `/legacy-login` | No | Renders legacy server-side login form |
 | POST | `/login` | No | Legacy login submit; redirects to `/secret` on success |
+| POST | `/api/signup` | No | Creates an account and sends verification instructions (`{ email, password, name?, tosAccepted }`) |
+| POST | `/api/verify-email` | No | Verifies an account email (`{ token }`) |
+| POST | `/api/resend-verification` | No | Resends verification instructions (`{ email }`) |
+| POST | `/api/forgot-password` | No | Requests password reset instructions (`{ email }`) |
+| POST | `/api/reset-password` | No | Resets the password with a single-use token (`{ token, password }`) |
 | POST | `/api/login` | No | SPA login endpoint (`{ email, password }`) |
 | GET | `/api/me` | Session | Returns current authenticated user (`email`, `name`) |
 | POST | `/api/logout` | No | Clears session and returns `{ success: true }` |
@@ -466,6 +497,26 @@ src/
 | GET | `/secret` | ✓ | Protected page showing logged-in user details |
 | GET | `/logout` | ✓ | Clears the session and redirects to `/legacy-login` |
 | GET | `/*` | No | Single Page Application — serves static files from `/public`, falling back to `index.html` |
+
+### Account Endpoints
+
+All account endpoints accept and return JSON.
+
+| Method | Path | Request body | Responses |
+|--------|------|--------------|-----------|
+| POST | `/api/signup` | `{ "email": "...", "password": "...", "name": "...", "tosAccepted": true }` (`name` optional) | 202 generic accepted response; 422 validation error |
+| POST | `/api/verify-email` | `{ "token": "<64 hex>" }` | 200 `{ success: true }`; 400 invalid or expired link; 422 missing token |
+| POST | `/api/resend-verification` | `{ "email": "..." }` | 202 generic accepted response; 422 missing email |
+| POST | `/api/forgot-password` | `{ "email": "..." }` | 202 generic accepted response for unknown, unverified, and verified addresses; 422 missing email |
+| POST | `/api/reset-password` | `{ "token": "<64 hex>", "password": "..." }` | 200 `{ success: true }`; 400 invalid or expired link; 422 missing token or invalid password |
+| POST | `/api/login` | `{ "email": "...", "password": "..." }` | 200 `{ success: true, userId }` and session cookie; 401 invalid credentials; 403 unverified email |
+| GET | `/api/me` | none | 200 `{ success: true, user: { email, name, canAccessKitchen } }`; 401 not signed in |
+| POST | `/api/logout` | none | 200 `{ success: true }` |
+
+`POST /api/forgot-password` sends a reset link only for verified accounts.
+`POST /api/reset-password` accepts one valid token once, clears all reset
+tokens for the account, updates the BCrypt password hash, invalidates existing
+account sessions, and does not create a new session. Malformed JSON returns 400.
 
 ### Internal Server (port 9876)
 

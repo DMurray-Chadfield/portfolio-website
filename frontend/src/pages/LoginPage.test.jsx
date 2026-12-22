@@ -13,6 +13,11 @@ function ResendStub() {
   return <p>{`Resend for ${location.state?.email ?? "none"}`}</p>
 }
 
+function ForgotPasswordStub() {
+  const location = useLocation()
+  return <p>{`Forgot for ${location.state?.email ?? "none"}`}</p>
+}
+
 function renderLogin({ user = null, login = vi.fn(), state } = {}) {
   useAuth.mockReturnValue({ user, login })
   const entries =
@@ -24,6 +29,7 @@ function renderLogin({ user = null, login = vi.fn(), state } = {}) {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<p>Signup page</p>} />
         <Route path="/resend-verification" element={<ResendStub />} />
+        <Route path="/forgot-password" element={<ForgotPasswordStub />} />
         <Route path="/profile" element={<p>Profile page</p>} />
         <Route path="/gurps" element={<p>Gurps page</p>} />
       </Routes>
@@ -52,6 +58,19 @@ describe("LoginPage account navigation", () => {
       "href",
       "/signup"
     )
+  })
+
+  it("shows a forgot password link carrying the entered email", async () => {
+    renderLogin()
+
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "ada@example.com" }
+    })
+    fireEvent.click(screen.getByRole("link", { name: /forgot password/i }))
+
+    expect(
+      await screen.findByText("Forgot for ada@example.com")
+    ).toBeInTheDocument()
   })
 
   it("shows a resend link carrying the entered email for unverified accounts", async () => {
@@ -100,6 +119,26 @@ describe("LoginPage account navigation", () => {
     expect(
       screen.getByText("Email verified. You can now log in.")
     ).toBeInTheDocument()
+  })
+
+  it("shows the password reset notice from router state", () => {
+    renderLogin({ state: { passwordReset: true } })
+
+    expect(
+      screen.getByText(
+        "Password reset. You can now log in with your new password."
+      )
+    ).toBeInTheDocument()
+  })
+
+  it("does not show account notices without router state", () => {
+    renderLogin()
+
+    expect(
+      screen.queryByText(
+        "Password reset. You can now log in with your new password."
+      )
+    ).not.toBeInTheDocument()
   })
 
   it("honors nextPath after a successful login", async () => {

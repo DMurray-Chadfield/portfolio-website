@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
+import PasswordField from "../components/PasswordField"
 import { useAuth } from "../context/AuthContext"
 import { signup } from "../lib/account/api"
 
@@ -94,14 +95,12 @@ function SignupPage() {
             onChange={(event) => setEmail(event.target.value)}
             required
           />
-          <label htmlFor="password">Password</label>
-          <input
+          <PasswordField
             id="password"
-            type="password"
+            label="Password"
             autoComplete="new-password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            required
           />
           <div className="form-check">
             <input

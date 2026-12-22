@@ -17,7 +17,8 @@ data class User(
     val password: String? = null,
     val emailVerifiedAt: ZonedDateTime? = null,
     val tosVersion: String? = null,
-    val tosAcceptedAt: ZonedDateTime? = null
+    val tosAcceptedAt: ZonedDateTime? = null,
+    val sessionVersion: Long = 0
 ) {
     companion object {
         private fun Any?.toZoned(): ZonedDateTime? = when (this) {
@@ -41,7 +42,8 @@ data class User(
             ),
             emailVerifiedAt = row["email_verified_at"].toZoned(),
             tosVersion = row["tos_version"] as? String,
-            tosAcceptedAt = row["tos_accepted_at"].toZoned()
+            tosAcceptedAt = row["tos_accepted_at"].toZoned(),
+            sessionVersion = row["session_version"] as Long
         )
     }
 }

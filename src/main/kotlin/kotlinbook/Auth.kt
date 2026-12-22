@@ -5,6 +5,7 @@ import at.favre.lib.crypto.bcrypt.LongPasswordStrategies
 import io.ktor.server.auth.Principal
 import io.ktor.util.hex
 import kotlinbook.db.mapFromRow
+import kotlinbook.domain.User
 import kotliquery.Session
 import kotliquery.queryOf
 import java.security.SecureRandom
@@ -20,7 +21,10 @@ val bcryptVerifier = BCrypt.verifyer(
 )
 
 sealed class AuthenticationResult {
-    data class Success(val userId: Long) : AuthenticationResult()
+    data class Success(
+        val userId: Long,
+        val sessionVersion: Long
+    ) : AuthenticationResult()
     object EmailNotVerified : AuthenticationResult()
     object InvalidCredentials : AuthenticationResult()
 }
@@ -53,7 +57,10 @@ fun authenticateUser(
         return if (it["email_verified_at"] == null) {
             AuthenticationResult.EmailNotVerified
         } else {
-            AuthenticationResult.Success(it["id"] as Long)
+            AuthenticationResult.Success(
+                it["id"] as Long,
+                it["session_version"] as Long
+            )
         }
     } ?: AuthenticationResult.InvalidCredentials
 }
@@ -124,4 +131,17 @@ fun passwordToHash(password: String) =
     )
 )
 
-data class UserSession(val userId: Long): Principal
+data class UserSession(
+    val userId: Long,
+    val sessionVersion: Long = 0
+) : Principal
+
+fun isValidUserSession(session: UserSession, user: User?): Boolean =
+    user != null &&
+        user.emailVerifiedAt != null &&
+        user.sessionVersion == session.sessionVersion
+
+fun rememberMeValidationPassword(user: User): String =
+    user.passwordHash
+        ?.let { String(it.array(), Charsets.UTF_8) }
+        ?: error("User ${user.id} has no password hash")

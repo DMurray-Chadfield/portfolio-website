@@ -19,7 +19,8 @@ function PrivacyPage() {
       <h2>Account data we store</h2>
       <ul>
         <li>
-          Your email address, used for sign-in, email verification, and
+          Your email address, used for sign-in, email verification, password
+          reset (including sending reset links when you request one), and
           essential account messages.
         </li>
         <li>An optional name, if you choose to provide one.</li>
@@ -34,6 +35,13 @@ function PrivacyPage() {
           token. Each token is valid for 24 hours. A token is deleted once it
           is used, when an expired token is cleaned up during a later account
           email or account operation, or when the account is deleted.
+        </li>
+        <li>
+          Password-reset tokens, stored only as SHA-256 hashes of the raw
+          token. Each token is valid for 1 hour. A token is deleted once a
+          password reset succeeds, along with all other reset tokens for the
+          account; when an expired token is cleaned up during a later password
+          reset request or reset attempt; or when the account is deleted.
         </li>
       </ul>
 
@@ -84,10 +92,11 @@ function PrivacyPage() {
       <p>
         Account data is kept until the account is deleted. You can request
         deletion of your account through the contact address above. Deletion
-        removes your user record and its verification tokens; shared content
-        you created is kept with the author reference removed. Database
-        backups taken before the deletion can retain a copy of the data until
-        they rotate out under the operator&apos;s backup-retention policy.
+        removes your user record, its verification tokens, and its
+        password-reset tokens; shared content you created is kept with the
+        author reference removed. Database backups taken before the deletion
+        can retain a copy of the data until they rotate out under the
+        operator&apos;s backup-retention policy.
       </p>
 
       <p className="legal-note">

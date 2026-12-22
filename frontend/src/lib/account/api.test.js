@@ -1,10 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { resendVerification, signup, verifyEmail } from "./api"
+import {
+  requestPasswordReset,
+  resendVerification,
+  resetPassword,
+  signup,
+  verifyEmail
+} from "./api"
 
 const originalFetch = globalThis.fetch
 
 const genericMessage =
   "If the email is eligible, verification instructions will be sent."
+
+const resetMessage =
+  "If the email is eligible, account instructions will be sent."
 
 function jsonResponse(body, status = 200) {
   return {
@@ -123,6 +132,77 @@ describe("account API", () => {
       error: null,
       code: null,
       message: genericMessage
+    })
+  })
+
+  it("posts a password reset request with the email", async () => {
+    globalThis.fetch.mockResolvedValue(
+      jsonResponse({ success: true, message: resetMessage }, 202)
+    )
+
+    const result = await requestPasswordReset("ada@example.com")
+
+    expect(globalThis.fetch).toHaveBeenCalledWith("/api/forgot-password", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ email: "ada@example.com" })
+    })
+    expect(result).toEqual({
+      success: true,
+      error: null,
+      code: null,
+      message: resetMessage
+    })
+  })
+
+  it("posts a password reset with the token and new password", async () => {
+    globalThis.fetch.mockResolvedValue(jsonResponse({ success: true }, 200))
+
+    const result = await resetPassword({
+      token: "token-123",
+      password: "new correct horse"
+    })
+
+    expect(globalThis.fetch).toHaveBeenCalledWith("/api/reset-password", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        token: "token-123",
+        password: "new correct horse"
+      })
+    })
+    expect(result).toEqual({
+      success: true,
+      error: null,
+      code: null,
+      message: null
+    })
+  })
+
+  it("exposes the reset link error for rejected reset tokens", async () => {
+    globalThis.fetch.mockResolvedValue(
+      jsonResponse(
+        { success: false, error: "Reset link is invalid or expired" },
+        400
+      )
+    )
+
+    const result = await resetPassword({
+      token: "token-123",
+      password: "new correct horse"
+    })
+
+    expect(result).toEqual({
+      success: false,
+      error: "Reset link is invalid or expired",
+      code: null,
+      message: null
     })
   })
 
