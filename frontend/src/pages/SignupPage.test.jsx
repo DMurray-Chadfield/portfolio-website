@@ -93,6 +93,32 @@ describe("SignupPage", () => {
     ).toBeInTheDocument()
   })
 
+  it("submits the same password after toggling visibility", async () => {
+    signup.mockResolvedValue({ success: true, message: genericMessage })
+    renderPage()
+
+    const password = screen.getByLabelText("Password")
+    expect(password).toHaveAttribute("autocomplete", "new-password")
+
+    fillForm({ password: "toggled secret" })
+    fireEvent.click(screen.getByRole("button", { name: "Show password" }))
+
+    expect(password).toHaveAttribute("type", "text")
+    expect(password).toHaveValue("toggled secret")
+
+    submit()
+
+    expect(
+      await screen.findByRole("heading", { name: "Check your inbox" })
+    ).toBeInTheDocument()
+    expect(signup).toHaveBeenCalledWith({
+      email: "ada@example.com",
+      password: "toggled secret",
+      name: null,
+      tosAccepted: true
+    })
+  })
+
   it("submits a blank optional name as null", async () => {
     signup.mockResolvedValue({ success: true, message: genericMessage })
     renderPage()

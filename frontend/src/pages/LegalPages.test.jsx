@@ -46,6 +46,16 @@ describe("PrivacyPage data handling copy", () => {
     expect(text).toMatch(/24 hours/i)
   })
 
+  it("describes password-reset email use and hashed reset-token handling", () => {
+    renderLegal(<PrivacyPage />)
+    const text = pageText()
+    expect(text).toMatch(/email address[^.]*password reset/i)
+    expect(text).toMatch(/password-reset tokens/i)
+    expect(text).toMatch(/stored only as sha-?256 hashes/i)
+    expect(text).toMatch(/valid for 1 hour/i)
+    expect(text).not.toMatch(/password-reset token[^.]*(plaintext|readable)/i)
+  })
+
   it("describes the essential session cookie and discloses legacy session and remember-me cookies", () => {
     renderLegal(<PrivacyPage />)
     const text = pageText()
@@ -68,8 +78,18 @@ describe("PrivacyPage data handling copy", () => {
     expect(text).not.toMatch(/used, expires, or when the account is deleted/i)
   })
 
+  it("describes password-reset token cleanup accurately", () => {
+    renderLegal(<PrivacyPage />)
+    const text = pageText()
+    expect(text).toMatch(/deleted once a password reset succeeds/i)
+    expect(text).toMatch(/all other reset tokens for the account/i)
+    expect(text).toMatch(
+      /expired token is cleaned up during a later password reset request or reset attempt/i
+    )
+  })
+
   it("renders the privacy effective date rather than the terms version", async () => {
-    expect(privacyEffectiveDate).toBe("2026-12-03")
+    expect(privacyEffectiveDate).toBe("2026-12-21")
     vi.doMock("../content/legal.js", () => ({
       getLegalConfig: () => ({
         privacyContactEmail: "Not configured",
@@ -106,6 +126,7 @@ describe("PrivacyPage data handling copy", () => {
     expect(text).toMatch(/retention and deletion/i)
     expect(text).toMatch(/kept until the account is deleted/i)
     expect(text).toMatch(/delete/i)
+    expect(text).toMatch(/verification tokens, and its password-reset tokens/i)
   })
 
   it("shows the privacy contact", () => {

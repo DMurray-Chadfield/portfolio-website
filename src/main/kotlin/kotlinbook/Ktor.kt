@@ -220,7 +220,10 @@ fun Application.createKtorApplication(
                 )) {
                     is AuthenticationResult.Success -> {
                         call.sessions.set(
-                            UserSession(userId = result.userId)
+                            UserSession(
+                                userId = result.userId,
+                                sessionVersion = result.sessionVersion
+                            )
                         )
                         JsonWebResponse(
                             mapOf(
@@ -262,7 +265,7 @@ fun Application.createKtorApplication(
                 )
             } else {
                 val user = getUser(dbSess, userSession.userId)
-                if (user == null || user.emailVerifiedAt == null) {
+                if (user == null || !isValidUserSession(userSession, user)) {
                     call.sessions.clear<UserSession>()
                     JsonWebResponse(
                         mapOf(
@@ -339,8 +342,16 @@ fun Application.setUpKtorCookieSecurity(
 
     install(Authentication) {
         session<UserSession>("auth-session") {
-            validate{ session ->
-                session
+            validate { session ->
+                val user = sessionOf(dataSource).use { dbSess ->
+                    getUser(dbSess, session.userId)
+                }
+                if (isValidUserSession(session, user)) {
+                    session
+                } else {
+                    sessions.clear<UserSession>()
+                    null
+                }
             }
             challenge {
                 call.respondRedirect("/legacy-login")
@@ -362,7 +373,10 @@ fun Application.setUpKtorCookieSecurity(
                     call.respondRedirect("/legacy-login")
                 } else {
                     call.sessions.set(
-                        UserSession(userId = result.userId)
+                        UserSession(
+                            userId = result.userId,
+                            sessionVersion = result.sessionVersion
+                        )
                     )
                     call.respondRedirect("/secret")
                 }
@@ -374,7 +388,7 @@ fun Application.setUpKtorCookieSecurity(
                 val userSession = call.principal<UserSession>()!!
                 val user = getUser(dbSess, userSession.userId)
 
-                if (user == null || user.emailVerifiedAt == null) {
+                if (user == null || !isValidUserSession(userSession, user)) {
                     call.sessions.clear<UserSession>()
                     TextWebResponse(
                         body = "",

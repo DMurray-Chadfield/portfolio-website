@@ -46,6 +46,11 @@ function LoginPage() {
             Email verified. You can now log in.
           </p>
         )}
+        {location.state?.passwordReset === true && (
+          <p className="form-status" role="status">
+            Password reset. You can now log in with your new password.
+          </p>
+        )}
         <form onSubmit={handleSubmit} className="login-form">
           <label htmlFor="email">Email</label>
           <input
@@ -84,6 +89,11 @@ function LoginPage() {
           <button type="submit" disabled={isSubmitting}>
             {isSubmitting ? "Signing in..." : "Sign in"}
           </button>
+          <p className="form-note">
+            <Link to="/forgot-password" state={{ email: email.trim() }}>
+              Forgot password?
+            </Link>
+          </p>
           <p className="form-note">
             Need an account? <Link to="/signup">Create account</Link>
           </p>

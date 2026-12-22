@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { buildHouseRegions, houseLabelParts } from "../../lib/royalTree/houses.js"
 import { computeLayout, edgeToPath } from "../../lib/royalTree/layout.js"
 import { fitView, identityView, panBy, zoomAt } from "../../lib/royalTree/panZoom.js"
-import { beginDrag, dragDelta, hasDragged, isPrimaryButton } from "../../lib/royalTree/pointerDrag.js"
+import { addPointer, gestureBetween, movePointer, removePointer } from "../../lib/royalTree/gestures.js"
+import { hasDragged, isPrimaryButton } from "../../lib/royalTree/pointerDrag.js"
 import { TWEEN_MS, easeInOut, tweenLayout } from "../../lib/royalTree/tween.js"
 import TreeNode from "./TreeNode.jsx"
 
@@ -14,7 +15,9 @@ function prefersReducedMotion() {
 
 function TreeCanvas({ data, expandedId, onSelect }) {
   const viewportRef = useRef(null)
-  const stopDragRef = useRef(null)
+  const stopListeningRef = useRef(null)
+  const activePointersRef = useRef(new Map())
+  const suppressClickRef = useRef(false)
   const fittedRef = useRef(false)
   const cardRef = useRef(null)
   const downPosRef = useRef(null)
@@ -95,12 +98,16 @@ function TreeCanvas({ data, expandedId, onSelect }) {
     if (viewport == null) return
     const blockPageScroll = (event) => event.preventDefault()
     viewport.addEventListener("wheel", blockPageScroll, { passive: false })
-    return () => viewport.removeEventListener("wheel", blockPageScroll)
+    viewport.addEventListener("gesturestart", blockPageScroll, { passive: false })
+    return () => {
+      viewport.removeEventListener("wheel", blockPageScroll)
+      viewport.removeEventListener("gesturestart", blockPageScroll)
+    }
   }, [])
 
   useEffect(() => {
     return () => {
-      if (stopDragRef.current != null) stopDragRef.current()
+      if (stopListeningRef.current != null) stopListeningRef.current()
     }
   }, [])
 
@@ -114,44 +121,86 @@ function TreeCanvas({ data, expandedId, onSelect }) {
     setView((current) => zoomAt(current, anchor, factor))
   }
 
-  const stopDrag = () => {
-    if (stopDragRef.current == null) return
-    stopDragRef.current()
-    stopDragRef.current = null
+  const stopListening = () => {
+    if (stopListeningRef.current == null) return
+    stopListeningRef.current()
+    stopListeningRef.current = null
+  }
+
+  const endPointer = (pointerId) => {
+    const previous = activePointersRef.current
+    if (!previous.has(pointerId)) return
+    const current = removePointer(previous, pointerId)
+    activePointersRef.current = current
+    if (current.size === 0) stopListening()
+  }
+
+  const handlePointerMove = (event) => {
+    const previous = activePointersRef.current
+    if (!previous.has(event.pointerId)) return
+    if (event.pointerType === "mouse" && event.buttons === 0) {
+      endPointer(event.pointerId)
+      return
+    }
+    const current = movePointer(previous, event)
+    activePointersRef.current = current
+    const gesture = gestureBetween(previous, current)
+    if (gesture == null) return
+
+    if (gesture.kind === "pinch") {
+      suppressClickRef.current = true
+      const viewport = viewportRef.current
+      if (viewport == null) return
+      const rect = viewport.getBoundingClientRect()
+      const anchor = { x: gesture.centroid.x - rect.left, y: gesture.centroid.y - rect.top }
+      setView((view) => zoomAt(panBy(view, gesture.dx, gesture.dy), anchor, gesture.factor))
+      return
+    }
+
+    const down = downPosRef.current
+    if (down != null && hasDragged(down, { x: event.clientX, y: event.clientY })) {
+      suppressClickRef.current = true
+    }
+    if (gesture.dx === 0 && gesture.dy === 0) return
+    setView((view) => panBy(view, gesture.dx, gesture.dy))
+  }
+
+  const handlePointerEnd = (event) => {
+    endPointer(event.pointerId)
+  }
+
+  const startListening = () => {
+    stopListening()
+    const cleanup = () => {
+      window.removeEventListener("pointermove", handlePointerMove)
+      window.removeEventListener("pointerup", handlePointerEnd)
+      window.removeEventListener("pointercancel", handlePointerEnd)
+    }
+    stopListeningRef.current = cleanup
+    window.addEventListener("pointermove", handlePointerMove)
+    window.addEventListener("pointerup", handlePointerEnd)
+    window.addEventListener("pointercancel", handlePointerEnd)
   }
 
   const handlePointerDown = (event) => {
-    if (!isPrimaryButton(event.button) || stopDragRef.current != null) return
-
-    downPosRef.current = { x: event.clientX, y: event.clientY }
-    let drag = beginDrag(event)
-
-    const handleMove = (moveEvent) => {
-      const delta = dragDelta(drag, moveEvent)
-      if (delta == null) return
-      if (moveEvent.buttons === 0) {
-        stopDrag()
-        return
-      }
-      drag = beginDrag(moveEvent)
-      setView((current) => panBy(current, delta.dx, delta.dy))
+    if (!isPrimaryButton(event.button)) return
+    if (activePointersRef.current.size === 0) {
+      suppressClickRef.current = false
+      downPosRef.current = { x: event.clientX, y: event.clientY }
+      startListening()
     }
+    if (activePointersRef.current.size >= 2) return
+    activePointersRef.current = addPointer(activePointersRef.current, event)
+    if (activePointersRef.current.size === 2) suppressClickRef.current = true
+  }
 
-    const handleEnd = (endEvent) => {
-      if (endEvent.pointerId !== drag.pointerId) return
-      stopDrag()
-    }
-
-    const cleanup = () => {
-      window.removeEventListener("pointermove", handleMove)
-      window.removeEventListener("pointerup", handleEnd)
-      window.removeEventListener("pointercancel", handleEnd)
-    }
-
-    stopDragRef.current = cleanup
-    window.addEventListener("pointermove", handleMove)
-    window.addEventListener("pointerup", handleEnd)
-    window.addEventListener("pointercancel", handleEnd)
+  const handleClickCapture = (event) => {
+    if (event.detail === 0) return
+    if (event.target.closest(".royal-tree-controls") != null) return
+    if (!suppressClickRef.current) return
+    suppressClickRef.current = false
+    event.preventDefault()
+    event.stopPropagation()
   }
 
   const handleClick = (event) => {
@@ -179,6 +228,7 @@ function TreeCanvas({ data, expandedId, onSelect }) {
       className="royal-tree-canvas"
       onWheel={handleWheel}
       onPointerDown={handlePointerDown}
+      onClickCapture={handleClickCapture}
       onClick={handleClick}
     >
       <div
