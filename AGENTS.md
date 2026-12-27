@@ -74,6 +74,7 @@ Configuration files in `src/main/resources/`:
 - Merging a PR to `master` triggers `Release On Merge`, which tags the merge commit and starts `Build & Push Docker Image` via `workflow_run`.
 - In a `workflow_run` workflow, `github.event.workflow_run.head_sha` is the original PR branch head, not the merge commit. `Build & Push Docker Image` checks out `${{ github.sha }}` so it builds the merged commit.
 - `Build & Push Docker Image` fails if no `vMAJOR.MINOR.0` tag points at the checked-out commit, so it cannot publish an untagged `latest` image.
+- `shadowJar` writes a stable `build/libs/portfolio-website-all.jar`; keep this aligned with the Dockerfile so `-PreleaseVersion` changes cannot break the image build.
 
 ## Code Style Guidelines
 

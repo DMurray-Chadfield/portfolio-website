@@ -102,4 +102,5 @@ tasks.named("processResources") {
 
 tasks.withType<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar> {
     mergeServiceFiles()
+    archiveFileName.set("portfolio-website-all.jar")
 }
